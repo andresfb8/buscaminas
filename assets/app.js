@@ -872,6 +872,16 @@
     return cloud.connecting;
   }
 
+  // Un reintento rápido si la primera conexión al broker falla (Wi-Fi/red inestable).
+  async function cloudConnectRetry() {
+    try { return await cloudConnect(); }
+    catch (e) {
+      cloudClose();
+      await sleep(350);
+      return await cloudConnect();
+    }
+  }
+
   function cloudResubscribe() {
     const c = cloud.client; if (!c || !c.connected) return;
     cloud.handlers.forEach((_set, topic) => { try { c.subscribe(topic, { qos: 1 }); } catch (e) {} });
@@ -1021,7 +1031,7 @@
 
   async function hostCreateRoom(name) {
     const level = E.LEVELS[prefs.duelLevel] ? prefs.duelLevel : 'beginner';
-    await cloudConnect();
+    await cloudConnectRetry();
     const code = await hostPickCode();
     if (!cloud.client || !cloud.client.connected) throw netErr();
     const board = E.createRaceBoard(level, { noGuess: prefs.noGuess });
@@ -1191,7 +1201,7 @@
   }
 
   async function guestJoinRoom(code, name) {
-    await cloudConnect();
+    await cloudConnectRetry();
     const pid = randId();
     const sTopic = stTopic(code), eTopic = evTopic(code);
     let lastState = null, failed = null;
@@ -1802,7 +1812,7 @@
     let lastState = null;
     const probe = (st) => { if (st && st.code === s.code) lastState = st; };
     try {
-      await cloudConnect();
+      await cloudConnectRetry();
       cloudSubscribe(sTopic, probe);
       await waitFor(() => !!lastState, 1800);
       cloudUnsubscribe(sTopic, probe);
