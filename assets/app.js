@@ -12,6 +12,8 @@
   const LS_GAMES = 'bm.games.v1';
   const LS_COACH = 'bm.coach.v1';
   const SS_DUEL = 'bm.duel.v1';
+  const LS_DAILY = 'bm.daily.v1';
+  const LS_GROUP = 'bm.group.v1';
 
   const ICON = {
     flag: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.5 21V3.8"/><path d="M6.5 4.3l11.6 4.3-11.6 4.3z" fill="currentColor"/></svg>',
@@ -315,6 +317,7 @@
   }
   function openMenu() {
     renderSoloLevels();
+    updateDailyMenuRow();
     openOverlay('ov-menu');
     Sound.click();
   }
@@ -420,14 +423,18 @@
   function setAppMode(mode) {
     state.mode = mode;
     const app = $('#app'); if (app) app.dataset.mode = mode;
-    const inGame = mode === 'solo' || mode === 'duel-race';
+    const inGame = mode === 'solo' || mode === 'duel-race' || mode === 'daily';
     $('#view-game').hidden = !inGame;
     $('#view-duel-lobby').hidden = mode !== 'duel-lobby';
     $('#view-duel-wait').hidden = mode !== 'duel-wait';
+    $('#view-daily').hidden = mode !== 'daily-hub';
     $('#duel-strip').hidden = mode !== 'duel-race';
-    $('#btn-menu').hidden = mode === 'duel-race';
-    $('#btn-hud-exit').hidden = mode !== 'duel-race';
-    const fb = $('#face-btn'); if (fb) fb.disabled = (mode === 'duel-race');
+    $('#btn-menu').hidden = mode === 'duel-race' || mode === 'daily';
+    const exitBtn = $('#btn-hud-exit');
+    exitBtn.hidden = mode !== 'duel-race' && mode !== 'daily';
+    const exitLabel = mode === 'daily' ? 'Volver al reto diario' : 'Salir del duelo';
+    exitBtn.title = exitLabel; exitBtn.setAttribute('aria-label', exitLabel);
+    const fb = $('#face-btn'); if (fb) fb.disabled = (mode === 'duel-race' || mode === 'daily');
     if (inGame) queueLayout();
   }
 
@@ -579,6 +586,12 @@
     if (!res) return;
     const g = state.g; if (!g) return;
     ctx = ctx || {};
+    // Reto diario: el reloj arranca con la primera acción del jugador.
+    if (state.mode === 'daily' && g.status === 'playing' && state.soloStart == null &&
+        (res.kind === 'flag' || res.kind === 'unflag' || res.kind === 'reveal' || res.kind === 'won' || res.kind === 'lost')) {
+      state.soloBase = g.elapsed | 0;
+      state.soloStart = Date.now();
+    }
     switch (res.kind) {
       case 'flag':
       case 'unflag': {
@@ -589,7 +602,7 @@
         } else { Sound.unflag(); buzz(8); }
         hideCoach(true);
         updateHud(true);
-        if (state.mode === 'duel-race') saveDuelSession(); else saveSoloGame();
+        if (state.mode === 'duel-race') saveDuelSession(); else if (state.mode === 'daily') saveDailyGame(); else saveSoloGame();
         break;
       }
       case 'blocked':
@@ -605,7 +618,7 @@
         Sound.reveal(res.cells.length);
         if (res.chord) Sound.chord();
         hideCoach(true);
-        if (state.mode === 'duel-race') { saveDuelSession(); duelQueueProgress(); } else saveSoloGame();
+        if (state.mode === 'duel-race') { saveDuelSession(); duelQueueProgress(); } else if (state.mode === 'daily') saveDailyGame(); else saveSoloGame();
         break;
       case 'won':
         if (ctx.wasReady) onFirstReveal();
@@ -637,6 +650,7 @@
       duelLocalFinish('won');
       return;
     }
+    if (state.mode === 'daily') { finishDaily(true); return; }
     const elapsed = finalizeSoloTimer();
     g.elapsed = elapsed;
     updateHud(true);
@@ -682,6 +696,7 @@
       duelLocalFinish('lost');
       return;
     }
+    if (state.mode === 'daily') { finishDaily(false); return; }
     const elapsed = finalizeSoloTimer();
     g.elapsed = elapsed;
     updateHud(true);
@@ -791,7 +806,9 @@
      El anfitrión es la autoridad: guarda la sala y publica el estado
      retenido en el broker; el invitado envía eventos y escucha el estado.
      ============================================================ */
-  const CLOUD_URL = 'wss://broker.emqx.io:8084/mqtt';
+  // Brokers públicos MQTT 5 sobre WebSocket cifrado, por orden de preferencia.
+  // Al conectar se comprueba que el broker guarda mensajes retenidos; si no, se pasa al siguiente.
+  const CLOUD_BROKERS = ['wss://broker.hivemq.com:8884/mqtt', 'wss://broker.emqx.io:8084/mqtt'];
   const CLOUD_NS = 'buscaminas/v1/r/';
   const CLOUD_RETAIN_TTL = 6 * 3600;        // segundos que el broker conserva el estado retenido
   const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
@@ -821,54 +838,87 @@
     const e = new Error(msg || 'No se puede conectar con el servidor.'); e.network = true; return e;
   }
 
-  /* ---------- conexión MQTT ---------- */
-  const cloud = { client: null, connecting: null, queue: [], handlers: new Map() };
+  /* ---------- conexión MQTT (con cambio de broker si hiciera falta) ---------- */
+  const cloud = { client: null, connecting: null, queue: [], handlers: new Map(), wild: new Set(), broker: null, brokerAt: 0 };
+
+  // Conecta a un broker concreto; con test=true comprueba que los mensajes retenidos funcionan de verdad.
+  function cloudTryBroker(url, test) {
+    return new Promise((resolve, reject) => {
+      const m = window.mqtt;
+      let client = null, settled = false, probeTimer = null, onProbe = null;
+      const probeTopicName = 'buscaminas/v1/t/' + randId();
+      const finish = (err) => {
+        if (settled) return; settled = true;
+        clearTimeout(connTimer); if (probeTimer) clearTimeout(probeTimer);
+        if (onProbe && client) { try { client.removeListener('message', onProbe); } catch (e) {} }
+        if (err) { try { if (client) client.end(true); } catch (e) {} reject(err); }
+        else resolve(client);
+      };
+      const connTimer = setTimeout(() => finish(netErr()), 6000);
+      try {
+        client = m.connect(url, {
+          clientId: 'bm_' + randId().slice(0, 18),
+          clean: true, protocolVersion: 5, keepalive: 25, reconnectPeriod: 1400, connectTimeout: 5200, resubscribe: false,
+        });
+      } catch (e) { finish(netErr()); return; }
+      client.on('error', () => { if (!settled) finish(netErr()); });
+      client.on('connect', () => {
+        if (settled) return;
+        if (!test) { finish(); return; }
+        // Autodiagnóstico: publica un retenido efímero y comprueba que el broker lo entrega al suscribirse.
+        onProbe = (topic) => { if (topic === probeTopicName) finish(); };
+        client.on('message', onProbe);
+        probeTimer = setTimeout(() => finish(netErr()), 2400);
+        try {
+          client.publish(probeTopicName, 'ok', { qos: 1, retain: true, properties: { messageExpiryInterval: 60 } });
+          client.subscribe(probeTopicName, { qos: 1 });
+        } catch (e) {}
+      });
+    });
+  }
 
   function cloudConnect() {
     if (cloud.client && cloud.client.connected) return Promise.resolve(cloud.client);
     if (cloud.connecting) return cloud.connecting;
-    cloud.connecting = new Promise((resolve, reject) => {
-      const m = window.mqtt;
-      if (!m || typeof m.connect !== 'function') {
-        cloud.connecting = null;
-        reject(new Error('No se pudo cargar el módulo del duelo online.'));
-        return;
-      }
-      let client;
+    cloud.connecting = (async () => {
       try {
-        client = m.connect(CLOUD_URL, {
-          clientId: 'bm_' + randId().slice(0, 18),
-          clean: true, protocolVersion: 5, keepalive: 25, reconnectPeriod: 1400, connectTimeout: 8000, resubscribe: false,
-        });
-      } catch (e) {
-        cloud.connecting = null;
-        reject(netErr());
-        return;
-      }
-      cloud.client = client;
-      let settled = false;
-      const timer = setTimeout(() => fail(netErr()), 9500);
-      function fail(err) {
-        if (settled) return;
-        settled = true; clearTimeout(timer);
-        cloud.connecting = null;
-        if (cloud.client === client) cloud.client = null;
-        try { client.end(true); } catch (e) {}
-        reject(err || netErr());
-      }
-      client.on('connect', () => {
-        const first = !settled;
-        if (first) { settled = true; clearTimeout(timer); cloud.connecting = null; }
+        const m = window.mqtt;
+        if (!m || typeof m.connect !== 'function') throw new Error('No se pudo cargar el módulo del duelo online.');
+        let client = null, usedUrl = null;
+        const now = Date.now();
+        // 1) Si hace poco elegimos un broker sano, conéctate directamente.
+        if (cloud.broker && now - cloud.brokerAt < 4 * 60 * 1000) {
+          try { client = await cloudTryBroker(cloud.broker, false); usedUrl = cloud.broker; } catch (e) { client = null; }
+        }
+        // 2) Si no, prueba los brokers en orden con autodiagnóstico de retenidos.
+        if (!client) {
+          for (const url of CLOUD_BROKERS) {
+            try {
+              client = await cloudTryBroker(url, true);
+              usedUrl = url; cloud.broker = url; cloud.brokerAt = Date.now();
+              break;
+            } catch (e) { client = null; }
+          }
+        }
+        if (!client) throw netErr();
         cloud.client = client;
+        cloud.broker = usedUrl; cloud.brokerAt = Date.now();
+        client.on('message', (topic, payload) => { if (cloud.client === client) cloudDispatch(topic, payload); });
+        client.on('close', () => { if (cloud.client === client) onCloudDown(); });
+        client.on('offline', () => { if (cloud.client === client) onCloudDown(); });
+        client.on('error', () => {});
+        client.on('connect', () => {
+          // Solo se dispara en reconexiones automáticas (la conexión inicial ya ocurrió antes de llegar aquí).
+          if (cloud.client !== client) return;
+          cloudResubscribe(); cloudFlushQueue(); onCloudBack();
+        });
         cloudResubscribe();
         cloudFlushQueue();
-        if (first) resolve(client); else onCloudBack();
-      });
-      client.on('message', (topic, payload) => cloudDispatch(topic, payload));
-      client.on('close', () => { if (cloud.client === client) onCloudDown(); });
-      client.on('offline', () => { if (cloud.client === client) onCloudDown(); });
-      client.on('error', () => { if (!settled) fail(netErr()); });
-    });
+        return client;
+      } finally {
+        cloud.connecting = null;
+      }
+    })();
     return cloud.connecting;
   }
 
@@ -886,19 +936,45 @@
     const c = cloud.client; if (!c || !c.connected) return;
     cloud.handlers.forEach((_set, topic) => { try { c.subscribe(topic, { qos: 1 }); } catch (e) {} });
   }
+  function topicMatches(filter, topic) {
+    const f = filter.split('/'), t = topic.split('/');
+    for (let i = 0; i < f.length; i++) {
+      if (f[i] === '#') return true;
+      if (i >= t.length) return false;
+      if (f[i] !== '+' && f[i] !== t[i]) return false;
+    }
+    return f.length === t.length;
+  }
   function cloudDispatch(topic, payload) {
-    const set = cloud.handlers.get(topic); if (!set || !set.size) return;
     let text = '';
     try { text = payload ? payload.toString('utf8') : ''; } catch (e) { return; }
-    if (!text) return;
+    if (!text) {
+      // Mensaje retenido borrado (payload vacío): solo interesa a los grupos (suscripciones con comodines).
+      if (!cloud.wild.size) return;
+      cloud.wild.forEach((filter) => {
+        if (!topicMatches(filter, topic)) return;
+        const wset = cloud.handlers.get(filter); if (!wset || !wset.size) return;
+        Array.from(wset).forEach((fn) => { try { fn(null, topic); } catch (e) {} });
+      });
+      return;
+    }
     let msg; try { msg = JSON.parse(text); } catch (e) { return; }
-    Array.from(set).forEach((fn) => { try { fn(msg); } catch (e) {} });
+    const set = cloud.handlers.get(topic);
+    if (set && set.size) Array.from(set).forEach((fn) => { try { fn(msg, topic); } catch (e) {} });
+    if (cloud.wild.size) {
+      cloud.wild.forEach((filter) => {
+        if (!topicMatches(filter, topic)) return;
+        const wset = cloud.handlers.get(filter); if (!wset || !wset.size) return;
+        Array.from(wset).forEach((fn) => { try { fn(msg, topic); } catch (e) {} });
+      });
+    }
   }
   function cloudSubscribe(topic, fn) {
     let set = cloud.handlers.get(topic);
     const isNew = !set;
     if (!set) { set = new Set(); cloud.handlers.set(topic, set); }
     set.add(fn);
+    if (isNew && topic.indexOf('+') >= 0) cloud.wild.add(topic);
     const c = cloud.client;
     if (isNew && c && c.connected) { try { c.subscribe(topic, { qos: 1 }); } catch (e) {} }
   }
@@ -907,6 +983,7 @@
     if (fn) set.delete(fn); else set.clear();
     if (!set.size) {
       cloud.handlers.delete(topic);
+      cloud.wild.delete(topic);
       const c = cloud.client;
       if (c && c.connected) { try { c.unsubscribe(topic); } catch (e) {} }
     }
@@ -932,7 +1009,7 @@
         let done = false;
         const fin = (ok) => { if (done) return; done = true; if (!ok) cloudQueue(entry); resolve(ok); };
         const pubOpts = { qos: qos, retain: retain };
-        if (retain && qos > 0) pubOpts.properties = { messageExpiryInterval: CLOUD_RETAIN_TTL };
+        if (retain && qos > 0) pubOpts.properties = { messageExpiryInterval: opts.expiry || CLOUD_RETAIN_TTL };
         try { c.publish(topic, payload, pubOpts, (err) => fin(!err)); } catch (e) { fin(false); }
         setTimeout(() => fin(true), 1200);
       });
@@ -942,19 +1019,25 @@
   }
   function cloudClose() {
     const c = cloud.client;
-    cloud.client = null; cloud.connecting = null; cloud.queue = []; cloud.handlers.clear();
+    cloud.client = null; cloud.connecting = null; cloud.queue = []; cloud.handlers.clear(); cloud.wild.clear();
     if (c) { try { c.end(!!c.connected ? false : true); } catch (e) {} }
   }
   function onCloudDown() {
     duel.offline = true;
-    if (!duel.code) return;
-    if (state.mode === 'duel-race') setRaceNote('Sin conexión… reintentando');
+    if (duel.code && state.mode === 'duel-race') setRaceNote('Sin conexión… reintentando');
+    if (daily.group) { daily.connected = false; if (state.mode === 'daily-hub') renderDailyHub(); }
   }
   function onCloudBack() {
     duel.offline = false;
-    if (!duel.code || !duel.room) return;
-    if (state.mode === 'duel-race') setRaceNote(null);
-    if (duel.role === 'host') hostPublish(); else guestPing();
+    if (duel.code && duel.room) {
+      if (state.mode === 'duel-race') setRaceNote(null);
+      if (duel.role === 'host') hostPublish(); else guestPing();
+      return;
+    }
+    if (daily.group && cloud.handlers.size) {
+      daily.connected = true;
+      if (state.mode === 'daily-hub') { publishMemberRecord(); renderDailyHub(); }
+    }
   }
 
   /* ---------- modelo de sala (anfitrión) ---------- */
@@ -1018,13 +1101,10 @@
 
   async function hostPickCode() {
     for (let attempt = 0; attempt < 6; attempt++) {
-      const code = makeCode(), topic = stTopic(code);
+      const code = makeCode();
       let taken = false;
-      const probe = () => { taken = true; };
-      cloudSubscribe(topic, probe);
-      await sleep(480 + attempt * 70);
-      cloudUnsubscribe(topic, probe);
-      if (!taken) return code;
+      const ok = await probeTopic(stTopic(code), (msg) => { if (msg && msg.code === code) taken = true; }, 450 + attempt * 60);
+      if (ok && !taken) return code;
     }
     return makeCode();
   }
@@ -1841,6 +1921,728 @@
   }
 
   /* ============================================================
+     RETO DIARIO + GRUPO DE AMIGOS (asíncrono, sobre MQTT)
+     - Cada día (hora de Madrid) hay un tablero determinista para todos.
+     - Cada jugador tiene un intento puntuable al día; su resultado queda en
+       su historial local y, si está en un grupo, se publica como mensaje
+       retenido en su propio tema (cada uno escribe solo lo suyo: sin choques).
+     ============================================================ */
+  const G_NS = 'buscaminas/v1/g/';
+  const GROUP_MEMBER_TTL = 90 * 24 * 3600;   // el broker guarda la ficha de miembro 90 días
+  const GROUP_RESULT_TTL = 35 * 24 * 3600;   // y cada resultado 35 días (estadísticas de 30)
+  const GROUP_STATS_DAYS = 30;
+
+  const blankDailyStore = () => ({ v: 1, history: {}, state: null });
+  let dailyStore = loadJSON(LS_DAILY, null);
+  if (!dailyStore || typeof dailyStore !== 'object') dailyStore = blankDailyStore();
+  if (!dailyStore.history || typeof dailyStore.history !== 'object') dailyStore.history = {};
+  let savedGroup = loadJSON(LS_GROUP, null);
+  if (!savedGroup || typeof savedGroup !== 'object' || !/^[A-Z]{4}$/.test(savedGroup.code || '') || !savedGroup.pid) savedGroup = null;
+
+  const daily = {
+    day: null,            // día que se está mostrando en el hub
+    hubTimer: null,       // reloj del hub: cuenta atrás + reintento de conexión
+    group: savedGroup ? { code: savedGroup.code, pid: savedGroup.pid, name: savedGroup.name || 'Jugador', joinedAt: savedGroup.joinedAt || 0 } : null,
+    connected: false,
+    syncing: false,
+    lastTry: 0,
+    subscribedCode: null,
+    members: new Map(),   // pid -> { pid, name, joinedAt }
+    results: new Map(),   // `${day}|${pid}` -> resultado
+    renderQueued: false,
+    inviteCode: null, lastResult: null,
+    leavingArmed: false, leavingTimer: null,
+  };
+
+  function saveDailyStore() {
+    const keys = Object.keys(dailyStore.history).sort();
+    if (keys.length > 90) { for (const k of keys.slice(0, keys.length - 90)) delete dailyStore.history[k]; }
+    saveJSON(LS_DAILY, dailyStore);
+  }
+  function dailyDayKey(d) {
+    try {
+      return new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Madrid', year: 'numeric', month: '2-digit', day: '2-digit' }).format(d || new Date());
+    } catch (e) {
+      const x = d || new Date();
+      return x.getFullYear() + '-' + String(x.getMonth() + 1).padStart(2, '0') + '-' + String(x.getDate()).padStart(2, '0');
+    }
+  }
+  function madridWallNow() {
+    try { return new Date(new Date().toLocaleString('en-US', { timeZone: 'Europe/Madrid' })); }
+    catch (e) { return new Date(); }
+  }
+  function msToNextDaily() {
+    const m = madridWallNow();
+    const next = new Date(m.getFullYear(), m.getMonth(), m.getDate() + 1, 0, 0, 0, 0);
+    return Math.max(0, next.getTime() - m.getTime());
+  }
+  function fmtCountdown(ms) {
+    let s = Math.max(0, Math.floor(ms / 1000));
+    const h = Math.floor(s / 3600); s -= h * 3600;
+    const m = Math.floor(s / 60); s -= m * 60;
+    return String(h).padStart(2, '0') + ':' + String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0');
+  }
+  function dailyDateLabel(dayKey) {
+    try {
+      const p = String(dayKey).split('-').map(Number);
+      const d = new Date(Date.UTC(p[0], p[1] - 1, p[2], 12));
+      const s = new Intl.DateTimeFormat('es-ES', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }).format(d).replace(',', '');
+      return 'Hoy, ' + s;
+    } catch (e) { return 'Hoy'; }
+  }
+  function dailyResultFor(day) { return dailyStore.history[day] || null; }
+  function dailyInProgress(day) {
+    const st = dailyStore.state;
+    return st && st.day === day && st.game ? st.game : null;
+  }
+
+  // ---------- estado local del intento diario ----------
+  function saveDailyGame() {
+    if (state.mode !== 'daily' || !state.g) return;
+    const g = state.g;
+    if (g.status !== 'playing') return;
+    if (state.soloStart != null) g.elapsed = Math.min(359999, state.soloBase + Math.floor((Date.now() - state.soloStart) / 1000));
+    dailyStore.state = { day: dailyDayKey(), game: E.serialize(g) };
+    saveDailyStore();
+  }
+  function pauseDailyTimer() {
+    if (state.mode !== 'daily' || !state.g) return;
+    if (state.soloStart != null) {
+      state.soloBase += Math.floor((Date.now() - state.soloStart) / 1000);
+      state.soloStart = null;
+      state.g.elapsed = Math.max(state.g.elapsed, state.soloBase);
+    }
+    saveDailyGame();
+  }
+
+  function startDailyAttempt() {
+    const day = dailyDayKey();
+    if (dailyResultFor(day)) { openDailyHub(); return; }   // ya jugado hoy: no hay segundo intento puntuable
+    const saved = dailyInProgress(day);
+    let g = null, openingCells = null, resumed = false;
+    if (saved) {
+      const cand = E.deserialize(saved);
+      if (cand && cand.level === E.DAILY_LEVEL && cand.status === 'playing') { g = cand; resumed = true; }
+    }
+    if (!g) {
+      const board = E.createDailyBoard(day);
+      const started = E.startBoard(board.level, board);
+      if (!started) { toast('No se pudo cargar el reto de hoy.'); return; }
+      g = started.game; openingCells = started.cells;
+      dailyStore.state = { day: day, game: E.serialize(g) };
+      saveDailyStore();
+    }
+    state.resultToken++;
+    closeOverlay('ov-daily-result', true);
+    state.race = null;
+    state.g = g;
+    state.soloBase = resumed ? (g.elapsed | 0) : 0;
+    state.soloStart = resumed ? Date.now() : null;
+    setFace('calm');
+    stopDailyHubTimer();
+    setAppMode('daily');
+    buildBoard();
+    if (openingCells) paintRevealed(openingCells, true);
+    hideCoach(false);
+    updateClock();
+    Sound.click();
+  }
+
+  function finishDaily(won) {
+    const g = state.g; if (!g) return;
+    const st = dailyStore.state;
+    const day = (st && st.day) || dailyDayKey();
+    const elapsed = finalizeSoloTimer();
+    g.elapsed = elapsed;
+    updateHud(true);
+    const total = g.rows * g.cols - g.mines;
+    const safeRev = Math.min(g.revealedCount, total);
+    const pct = won ? 100 : (total ? Math.round((100 * safeRev) / total) : 0);
+    const res = { day: day, won: !!won, time: elapsed, revealed: safeRev, pct: pct, at: Date.now() };
+    dailyStore.history[day] = res;
+    dailyStore.state = null;
+    daily.lastResult = res;
+    saveDailyStore();
+    hideCoach(true);
+    if (daily.group) {
+      // reflejo inmediato en el grupo (aunque el broker tarde) y envío al broker
+      daily.results.set(day + '|' + daily.group.pid, Object.assign({ pid: daily.group.pid, name: daily.group.name }, res));
+      publishDailyResult(res);
+      queueDailyRender();
+    }
+    if (won) { Sound.win(); buzz([18, 40, 18, 40, 70]); confetti(44); }
+    else { Sound.lose(); buzz([45, 50, 95]); }
+    state.resultToken++;
+    const token = state.resultToken;
+    setTimeout(() => { if (state.resultToken === token && state.g === g) showDailyResult(res); }, won ? 560 : 1200);
+  }
+
+  function personalDailyStats() {
+    const today = dailyDayKey();
+    const days = Object.keys(dailyStore.history).filter((d) => d <= today).sort();
+    let wins = 0, best = null, sum = 0, cnt = 0;
+    days.forEach((d) => { const r = dailyStore.history[d]; if (r && r.won) { wins++; if (best == null || r.time < best) best = r.time; sum += r.time; cnt++; } });
+    const played = new Set(days);
+    const keyOf = (dt) => dt.toISOString().slice(0, 10);
+    let d = new Date(today + 'T12:00:00Z');
+    if (!played.has(keyOf(d))) d = new Date(d.getTime() - 86400000);
+    let streak = 0; while (played.has(keyOf(d))) { streak++; d = new Date(d.getTime() - 86400000); }
+    return { days: days.length, wins: wins, best: best, avg: cnt ? sum / cnt : null, streak: streak };
+  }
+
+  // ---------- grupo: temas MQTT y publicación ----------
+  const topicTail = (t) => { const s = String(t || ''); return s.slice(s.lastIndexOf('/') + 1); };
+  const gMembersWild = (code) => G_NS + code + '/members/+';
+  const gResultsWild = (code) => G_NS + code + '/day/+/+';
+  const gMemberTopic = (code, pid) => G_NS + code + '/members/' + pid;
+  const gResultTopic = (code, day, pid) => G_NS + code + '/day/' + day + '/' + pid;
+
+  function parseMember(pid, msg) {
+    if (!msg || typeof msg !== 'object' || !pid || msg.pid !== pid) return null;
+    return { pid: String(msg.pid), name: cleanName(msg.name, 'Jugador'), joinedAt: Number(msg.joinedAt) || 0 };
+  }
+  function parseResult(msg) {
+    if (!msg || typeof msg !== 'object' || !msg.pid || !/^\d{4}-\d{2}-\d{2}$/.test(msg.day || '')) return null;
+    return {
+      pid: String(msg.pid), name: cleanName(msg.name, 'Jugador'), day: msg.day,
+      won: !!msg.won, time: Math.max(0, Math.min(359999, Number(msg.time) || 0)),
+      revealed: Math.max(0, Number(msg.revealed) || 0), pct: Math.max(0, Math.min(100, Math.round(Number(msg.pct) || 0))),
+      at: Number(msg.at) || 0,
+    };
+  }
+  function onGroupMemberMessage(msg, topic) {
+    if (!daily.group) return;
+    const pid = topicTail(topic);
+    if (msg == null) { if (pid && daily.members.delete(pid)) queueDailyRender(); return; }
+    const m = parseMember(pid, msg); if (!m) return;
+    daily.members.set(m.pid, m);
+    queueDailyRender();
+  }
+  function onGroupResultMessage(msg, topic) {
+    if (!daily.group) return;
+    if (msg == null) {
+      // resultado retirado (alguien ha salido del grupo): quítalo también de la vista
+      const m = String(topic || '').match(/\/day\/(\d{4}-\d{2}-\d{2})\/([^/]+)$/);
+      if (m && daily.results.delete(m[1] + '|' + m[2])) queueDailyRender();
+      return;
+    }
+    const r = parseResult(msg); if (!r) return;
+    const key = r.day + '|' + r.pid, prev = daily.results.get(key);
+    if (!prev || (r.at || 0) >= (prev.at || 0)) daily.results.set(key, r);
+    queueDailyRender();
+  }
+  function queueDailyRender() {
+    if (daily.renderQueued) return;
+    daily.renderQueued = true;
+    setTimeout(() => {
+      daily.renderQueued = false;
+      if (state.mode === 'daily-hub') renderDailyHub();
+      else if (state.mode === 'daily' && daily.lastResult && !document.getElementById('ov-daily-result').hidden) {
+        updateDailyResultGroupHint(daily.lastResult);
+      }
+    }, 90);
+  }
+  function subscribeGroupTopics(code) {
+    if (daily.subscribedCode === code) return;
+    unsubscribeGroupTopics();
+    cloudSubscribe(gMembersWild(code), onGroupMemberMessage);
+    cloudSubscribe(gResultsWild(code), onGroupResultMessage);
+    daily.subscribedCode = code;
+  }
+  function unsubscribeGroupTopics() {
+    if (!daily.subscribedCode) return;
+    cloudUnsubscribe(gMembersWild(daily.subscribedCode), onGroupMemberMessage);
+    cloudUnsubscribe(gResultsWild(daily.subscribedCode), onGroupResultMessage);
+    daily.subscribedCode = null;
+  }
+  function publishMemberRecord() {
+    const grp = daily.group; if (!grp) return;
+    cloudPublish(gMemberTopic(grp.code, grp.pid), { v: 1, pid: grp.pid, name: grp.name, joinedAt: grp.joinedAt || Date.now(), seenAt: Date.now() }, { retain: true, qos: 1, expiry: GROUP_MEMBER_TTL });
+  }
+  function publishDailyResult(res) {
+    const grp = daily.group; if (!grp || !res) return;
+    cloudPublish(gResultTopic(grp.code, res.day, grp.pid), {
+      v: 1, pid: grp.pid, name: grp.name, day: res.day, won: !!res.won,
+      time: res.time | 0, revealed: res.revealed | 0, pct: res.pct | 0, at: res.at || Date.now(),
+    }, { retain: true, qos: 1, expiry: GROUP_RESULT_TTL });
+  }
+  function publishDailyHistory() {
+    const grp = daily.group; if (!grp) return;
+    publishMemberRecord();
+    const days = Object.keys(dailyStore.history).sort().slice(-GROUP_STATS_DAYS - 2);
+    days.forEach((d) => {
+      const r = dailyStore.history[d];
+      if (!r || r.day !== d) return;
+      daily.results.set(d + '|' + grp.pid, Object.assign({ pid: grp.pid, name: grp.name }, r));
+      publishDailyResult(r);
+    });
+  }
+
+  // Sondeo de un tema con comodines: espera al SUBACK y un margen para los mensajes retenidos.
+  async function probeTopic(topic, fn, waitMs) {
+    const c = cloud.client; if (!c || !c.connected) return false;
+    cloud.handlers.set(topic, new Set([fn]));
+    if (topic.indexOf('+') >= 0) cloud.wild.add(topic);
+    const ok = await new Promise((resolve) => {
+      let settled = false;
+      const fin = (v) => { if (settled) return; settled = true; resolve(v); };
+      const t = setTimeout(() => fin(false), 3500);
+      try { c.subscribe(topic, { qos: 1 }, () => { clearTimeout(t); fin(true); }); } catch (e) { clearTimeout(t); fin(false); }
+    });
+    if (ok) await sleep(waitMs == null ? 800 : waitMs);
+    cloud.handlers.delete(topic); cloud.wild.delete(topic);
+    try { c.unsubscribe(topic); } catch (e) {}
+    return ok;
+  }
+  async function pickGroupCode() {
+    for (let attempt = 0; attempt < 6; attempt++) {
+      const code = makeCode();
+      let taken = false;
+      const ok = await probeTopic(gMembersWild(code), (msg, t) => { if (parseMember(topicTail(t), msg)) taken = true; }, 600 + attempt * 60);
+      if (ok && !taken) return code;
+    }
+    return makeCode();
+  }
+
+  // ---------- grupo: crear / unirse / salir ----------
+  async function openGroupSync() {
+    const grp = daily.group; if (!grp || daily.syncing) return;
+    daily.syncing = true; daily.lastTry = Date.now();
+    try {
+      await cloudConnectRetry();
+      if (!daily.group || daily.group.code !== grp.code) { daily.syncing = false; return; }
+      subscribeGroupTopics(grp.code);
+      daily.connected = true;
+      daily.members.set(grp.pid, { pid: grp.pid, name: grp.name, joinedAt: grp.joinedAt || 0 });
+      publishMemberRecord();
+      const todayRes = dailyResultFor(daily.day || dailyDayKey());
+      if (todayRes) {
+        daily.results.set(todayRes.day + '|' + grp.pid, Object.assign({ pid: grp.pid, name: grp.name }, todayRes));
+        publishDailyResult(todayRes);
+      }
+    } catch (e) {
+      daily.connected = false;
+    } finally {
+      daily.syncing = false;
+      if (state.mode === 'daily-hub') renderDailyHub();
+    }
+  }
+
+  async function createGroup() {
+    const btn = $('#btn-group-create'); if (btn.disabled) return;
+    const nameEl = $('#daily-name');
+    const name = cleanName(nameEl && nameEl.value, 'Jugador');
+    const err = $('#group-error'), note = $('#group-note');
+    if (err) err.hidden = true;
+    btn.disabled = true; busy(btn, 'Creando grupo…');
+    try {
+      await cloudConnectRetry();
+      const code = await pickGroupCode();
+      if (!cloud.client || !cloud.client.connected) throw netErr();
+      daily.members.clear(); daily.results.clear();
+      const grp = { code: code, pid: randId(), name: name, joinedAt: Date.now() };
+      daily.group = grp; savedGroup = grp; saveJSON(LS_GROUP, grp);
+      prefs.name = name; savePrefs();
+      subscribeGroupTopics(code);
+      daily.connected = true;
+      daily.members.set(grp.pid, { pid: grp.pid, name: grp.name, joinedAt: grp.joinedAt });
+      publishDailyHistory();
+      daily.inviteCode = null;
+      cleanGroupInviteUrl();
+      if (note) note.hidden = true;
+      if (err) err.hidden = true;
+      renderDailyHub();
+      Sound.click();
+    } catch (e) {
+      const msg = (e && e.message) || 'No se pudo crear el grupo.';
+      if (err) { err.textContent = msg; err.hidden = false; } else toast(msg);
+    } finally { btn.disabled = false; busy(btn, null); }
+  }
+
+  async function joinGroup() {
+    const btn = $('#btn-group-join'); if (btn.disabled) return;
+    const codeEl = $('#group-code'), err = $('#group-error'), note = $('#group-note');
+    const code = (codeEl.value || '').trim().toUpperCase();
+    if (err) err.hidden = true;
+    if (!/^[A-Z]{4}$/.test(code)) {
+      if (err) { err.textContent = 'El código tiene 4 letras.'; err.hidden = false; }
+      shakeEl(codeEl); codeEl.focus(); return;
+    }
+    const nameEl = $('#daily-name');
+    const name = cleanName(nameEl && nameEl.value, 'Jugador');
+    btn.disabled = true; busy(btn, 'Entrando…');
+    try {
+      await cloudConnectRetry();
+      let found = false;
+      const ok = await probeTopic(gMembersWild(code), (msg, t) => { if (parseMember(topicTail(t), msg)) found = true; }, 950);
+      if (!ok) throw new Error('No se pudo comprobar el grupo. Inténtalo de nuevo.');
+      if (!found) throw new Error('No existe ningún grupo con ese código. Revisa el código o pide un enlace nuevo.');
+      daily.members.clear(); daily.results.clear();
+      const grp = { code: code, pid: randId(), name: name, joinedAt: Date.now() };
+      daily.group = grp; savedGroup = grp; saveJSON(LS_GROUP, grp);
+      prefs.name = name; savePrefs();
+      subscribeGroupTopics(code);
+      daily.connected = true;
+      daily.members.set(grp.pid, { pid: grp.pid, name: grp.name, joinedAt: grp.joinedAt });
+      publishDailyHistory();
+      daily.inviteCode = null;
+      cleanGroupInviteUrl();
+      if (note) note.hidden = true;
+      renderDailyHub();
+      Sound.click();
+    } catch (e) {
+      const msg = (e && e.message) || 'No se pudo entrar en el grupo.';
+      if (err) { err.textContent = msg; err.hidden = false; } else toast(msg);
+      shakeEl(codeEl);
+      if (cloud.handlers.size === 0) cloudClose();
+    } finally { btn.disabled = false; busy(btn, null); }
+  }
+
+  function resetLeaveGroupButton() {
+    daily.leavingArmed = false;
+    if (daily.leavingTimer) { clearTimeout(daily.leavingTimer); daily.leavingTimer = null; }
+    const btn = $('#btn-group-leave'); if (btn) { btn.disabled = false; btn.textContent = 'Salir del grupo'; }
+  }
+  function onLeaveGroupClick() {
+    const btn = $('#btn-group-leave'); if (!btn || btn.disabled) return;
+    if (!daily.leavingArmed) {
+      daily.leavingArmed = true; btn.textContent = '¿Seguro? Toca otra vez';
+      daily.leavingTimer = setTimeout(resetLeaveGroupButton, 3200);
+      return;
+    }
+    resetLeaveGroupButton();
+    doLeaveGroup();
+  }
+  async function doLeaveGroup() {
+    const grp = daily.group; if (!grp) return;
+    const btn = $('#btn-group-leave'); if (btn) btn.disabled = true;
+    const days = new Set(Object.keys(dailyStore.history));
+    daily.results.forEach((r) => { if (r.pid === grp.pid) days.add(r.day); });
+    if (cloud.client && cloud.client.connected) {
+      const jobs = [cloudPublish(gMemberTopic(grp.code, grp.pid), null, { retain: true, qos: 1 })];
+      days.forEach((d) => jobs.push(cloudPublish(gResultTopic(grp.code, d, grp.pid), null, { retain: true, qos: 1 })));
+      await Promise.race([Promise.allSettled(jobs), sleep(700)]);
+    }
+    unsubscribeGroupTopics();
+    daily.group = null; savedGroup = null; saveJSON(LS_GROUP, null);
+    daily.members.clear(); daily.results.clear(); daily.connected = false;
+    if (!cloud.handlers.size) cloudClose();
+    resetLeaveGroupButton();
+    renderDailyHub();
+    toast('Has salido del grupo');
+  }
+
+  function cleanGroupInviteUrl() {
+    try {
+      const u = new URL(location.href);
+      if (!u.searchParams.has('grupo') && !u.searchParams.has('reto')) return;
+      u.searchParams.delete('grupo'); u.searchParams.delete('reto');
+      history.replaceState(null, '', u.pathname + (u.search || '') + u.hash);
+    } catch (e) {}
+  }
+
+  // ---------- clasificación y estadísticas del grupo ----------
+  function dailyLeaderboard(day) {
+    const map = new Map();
+    const add = (pid, name) => {
+      if (!pid) return;
+      if (!map.has(pid)) map.set(pid, { pid: pid, name: name || 'Jugador', result: null });
+      else if (name && map.get(pid).name === 'Jugador') map.get(pid).name = name;
+    };
+    if (daily.group) add(daily.group.pid, daily.group.name);
+    daily.members.forEach((m) => add(m.pid, m.name));
+    daily.results.forEach((r) => {
+      if (!r || r.day !== day) return;
+      add(r.pid, r.name);
+      const item = map.get(r.pid);
+      item.result = r;
+      if (r.name) item.name = r.name;
+    });
+    const rows = Array.from(map.values());
+    rows.sort((a, b) => {
+      const ra = a.result, rb = b.result;
+      if (ra && !rb) return -1;
+      if (!ra && rb) return 1;
+      if (ra && rb) {
+        if (ra.won !== rb.won) return ra.won ? -1 : 1;          // victoria antes que derrota
+        if (ra.won) return (ra.time - rb.time) || (ra.at - rb.at); // menos tiempo, mejor
+        return (rb.pct - ra.pct) || (ra.time - rb.time);          // derrota: más % despejado, mejor
+      }
+      return String(a.name).localeCompare(String(b.name), 'es');
+    });
+    return rows;
+  }
+
+  function dailyStats(days) {
+    const today = dailyDayKey();
+    const cutoff = dailyDayKey(new Date(Date.now() - (days || GROUP_STATS_DAYS) * 86400000));
+    const names = new Map();
+    if (daily.group) names.set(daily.group.pid, daily.group.name);
+    daily.members.forEach((m) => names.set(m.pid, m.name));
+    const byPid = new Map();
+    daily.results.forEach((r) => {
+      if (!r || !r.day || !r.pid || r.day > today) return;
+      if (r.name) names.set(r.pid, r.name);
+      if (r.day < cutoff) return;
+      let st = byPid.get(r.pid);
+      if (!st) { st = { played: new Set(), wins: 0, best: null, sum: 0, cnt: 0 }; byPid.set(r.pid, st); }
+      if (st.played.has(r.day)) return;
+      st.played.add(r.day);
+      if (r.won) { st.wins++; if (st.best == null || r.time < st.best) st.best = r.time; st.sum += r.time; st.cnt++; }
+    });
+    const keyOf = (dt) => dt.toISOString().slice(0, 10);
+    function streakOf(played) {
+      if (!played.size) return 0;
+      let d = new Date(today + 'T12:00:00Z');
+      if (!played.has(keyOf(d))) d = new Date(d.getTime() - 86400000); // si hoy aún no jugó, la racha sigue viva
+      let n = 0; while (played.has(keyOf(d))) { n++; d = new Date(d.getTime() - 86400000); }
+      return n;
+    }
+    const all = new Map();
+    const push = (pid, name) => {
+      const st = byPid.get(pid);
+      all.set(pid, {
+        pid: pid, name: name || 'Jugador', days: st ? st.played.size : 0, wins: st ? st.wins : 0,
+        best: st ? st.best : null, avg: st && st.cnt ? st.sum / st.cnt : null, streak: st ? streakOf(st.played) : 0,
+      });
+    };
+    names.forEach((name, pid) => push(pid, name));
+    byPid.forEach((_st, pid) => { if (!all.has(pid)) push(pid, names.get(pid) || 'Jugador'); });
+    const list = Array.from(all.values());
+    list.sort((a, b) => (b.wins - a.wins) || (b.days - a.days) || ((a.best == null ? 999999 : a.best) - (b.best == null ? 999999 : b.best)) || String(a.name).localeCompare(String(b.name), 'es'));
+    return list;
+  }
+
+  // ---------- hub del reto diario: render ----------
+  function updateDailyMenuRow() {
+    const el = $('#menu-daily-sub'); if (!el) return;
+    const day = dailyDayKey(), res = dailyResultFor(day), prog = dailyInProgress(day);
+    if (res) el.textContent = 'Hecho hoy · ' + (res.won ? fmtTime(res.time) : res.pct + '%') + ' · ver clasificación';
+    else if (prog) el.textContent = 'Reto de hoy empezado · continuar';
+    else el.textContent = 'El mismo campo para todos cada día';
+  }
+
+  function renderDailyHub() {
+    const day = dailyDayKey();
+    daily.day = day;
+    const lv = E.LEVELS[E.DAILY_LEVEL];
+    const dateEl = $('#daily-date'); if (dateEl) dateEl.textContent = dailyDateLabel(day);
+    const metaEl = $('#daily-meta'); if (metaEl) metaEl.textContent = 'Reto de hoy · ' + lv.name + ' · ' + lv.cols + '×' + lv.rows + ' · ' + lv.mines + ' minas · sin adivinar';
+    const countEl = $('#daily-count'); if (countEl) countEl.textContent = 'Nuevo reto en ' + fmtCountdown(msToNextDaily());
+    const res = dailyResultFor(day), prog = dailyInProgress(day);
+    const statusEl = $('#daily-status'), playBtn = $('#btn-daily-play');
+    const st = personalDailyStats();
+    const personal = st.days
+      ? 'Llevas ' + st.days + (st.days === 1 ? ' día' : ' días') + ' de reto · ' + st.wins + (st.wins === 1 ? ' victoria' : ' victorias') +
+        (st.best != null ? ' · mejor ' + fmtTime(st.best) : '') + (st.streak > 1 ? ' · racha de ' + st.streak + ' días' : '') + '.'
+      : '';
+    if (res) {
+      statusEl.className = 'daily-status ' + (res.won ? 'is-won' : 'is-lost');
+      const head = res.won
+        ? '¡Hecho! Has despejado el campo en ' + fmtTime(res.time) + '.'
+        : 'Hecho: pisaste una mina (' + res.pct + '% despejado, ' + fmtTime(res.time) + ').';
+      statusEl.innerHTML = '<strong>' + escapeHtml(head) + '</strong>' +
+        (personal ? '<span>' + escapeHtml(personal) + '</span>' : '') +
+        '<span class="daily-next">Vuelve mañana para el siguiente reto.</span>';
+      playBtn.hidden = true;
+    } else if (prog) {
+      const gEl = prog.elapsed | 0;
+      statusEl.className = 'daily-status is-progress';
+      statusEl.innerHTML = '<strong>Reto de hoy empezado' + (gEl ? ' · ' + fmtTime(gEl) : '') + '.</strong>' +
+        '<span>Un solo intento cuenta. Puedes terminarlo cuando quieras.</span>' + (personal ? '<span>' + escapeHtml(personal) + '</span>' : '');
+      playBtn.hidden = false; playBtn.textContent = 'Continuar el reto de hoy';
+    } else {
+      statusEl.className = 'daily-status';
+      statusEl.innerHTML = '<strong>Aún no has jugado el reto de hoy.</strong>' +
+        '<span>Un solo intento cuenta para la clasificación. El campo es el mismo para todos.</span>' + (personal ? '<span>' + escapeHtml(personal) + '</span>' : '');
+      playBtn.hidden = false; playBtn.textContent = 'Jugar el reto de hoy';
+    }
+    const noGroup = $('#daily-nogroup'), grpEl = $('#daily-group');
+    if (!daily.group) {
+      noGroup.hidden = false; grpEl.hidden = true;
+      const nameEl = $('#daily-name'); if (nameEl && document.activeElement !== nameEl) nameEl.value = prefs.name || 'Jugador';
+      return;
+    }
+    noGroup.hidden = true; grpEl.hidden = false;
+    renderGroupSection(day);
+  }
+
+  function renderGroupSection(day) {
+    const grp = daily.group; if (!grp) return;
+    // código grande (fichas como en el duelo)
+    const codeEl = $('#group-code-big');
+    if (codeEl && codeEl.dataset.code !== grp.code) {
+      codeEl.dataset.code = grp.code;
+      codeEl.innerHTML = grp.code.split('').map((ch, i) => '<span style="--d:' + (i * 70) + 'ms">' + ch + '</span>').join('');
+    }
+    // enlace + QR de invitación
+    const basePath = location.pathname.replace(/index\.html$/, '').replace(/\/?$/, '/');
+    const inviteUrl = location.origin + basePath + '?grupo=' + grp.code;
+    const linkEl = $('#group-link'); if (linkEl) linkEl.textContent = inviteUrl.replace(/^https?:\/\//, '');
+    const copyBtn = $('#btn-copy-group-link'); if (copyBtn) copyBtn.dataset.url = inviteUrl;
+    const qr = $('#group-qr'), qrCard = qr ? qr.closest('.qr-card') : null;
+    if (qr && qr.dataset.url !== inviteUrl) {
+      qr.dataset.url = inviteUrl;
+      let src = '';
+      try { if (typeof window.qrcode === 'function') { const q = window.qrcode(0, 'M'); q.addData(inviteUrl); q.make(); src = q.createDataURL(6, 2); } } catch (e) { src = ''; }
+      if (src) { qr.onload = () => { qrCard.hidden = false; }; qr.onerror = () => { qrCard.hidden = true; }; qr.src = src; }
+      else if (qrCard) qrCard.hidden = true;
+    }
+    // filas de hoy
+    const rows = dailyLeaderboard(day);
+    const count = rows.length || 1;
+    const chip = $('#group-count-chip'); if (chip) chip.textContent = count + (count === 1 ? ' miembro' : ' miembros');
+    const tdate = $('#group-today-date'); if (tdate) tdate.textContent = dailyDateLabel(day).replace(/^Hoy, /, '');
+    const board = $('#daily-board');
+    let html = '', pos = 0;
+    rows.forEach((row) => {
+      const isMe = row.pid === grp.pid, r = row.result;
+      let cls = 'pending', main = 'Pendiente', sub = 'Aún no lo ha hecho', rank = '<span class="daily-rank">·</span>';
+      if (r) {
+        pos++;
+        if (r.won) { cls = 'won'; main = fmtTime(r.time); sub = 'campo despejado'; }
+        else { cls = 'lost'; main = r.pct + '%'; sub = 'pisó una mina'; }
+        rank = '<span class="daily-rank' + (pos <= 3 ? ' top' : '') + '">' + pos + 'º</span>';
+      }
+      html += '<li class="daily-row ' + cls + (isMe ? ' is-me' : '') + '">' + rank +
+        '<div class="daily-who"><strong>' + escapeHtml(row.name) + (isMe ? ' <em>(tú)</em>' : '') + '</strong><span>' + escapeHtml(sub) + '</span></div>' +
+        '<div class="daily-time"><b>' + escapeHtml(main) + '</b></div></li>';
+    });
+    if (board) board.innerHTML = html;
+    // estadísticas (últimos 30 días)
+    const stats = dailyStats(GROUP_STATS_DAYS);
+    const body = $('#daily-stats-body');
+    if (body) {
+      body.innerHTML = stats.map((s) => {
+        const isMe = s.pid === grp.pid;
+        return '<tr' + (isMe ? ' class="is-me"' : '') + '><th scope="row">' + escapeHtml(s.name) + (isMe ? ' <em>(tú)</em>' : '') + '</th>' +
+          '<td>' + s.days + '</td><td>' + s.wins + '</td><td>' + (s.best == null ? '—' : fmtTime(s.best)) + '</td>' +
+          '<td>' + (s.avg == null ? '—' : fmtTime(Math.round(s.avg))) + '</td><td>' + (s.streak ? String(s.streak) : '—') + '</td></tr>';
+      }).join('');
+    }
+    const status = $('#group-status');
+    if (status) {
+      if (daily.connected) {
+        status.classList.remove('waiting');
+        status.textContent = count <= 1
+          ? 'Comparte el código o el enlace: tus amigos aparecerán aquí al unirse.'
+          : 'En directo: los resultados de tus amigos aparecen solos.';
+      } else if (daily.syncing) {
+        status.classList.add('waiting'); status.textContent = 'Conectando con el grupo…';
+      } else {
+        status.classList.add('waiting'); status.textContent = 'Sin conexión. Reintentando…';
+      }
+    }
+  }
+
+  function startDailyHubTimer() { stopDailyHubTimer(); daily.hubTimer = setInterval(dailyHubTick, 1000); }
+  function stopDailyHubTimer() { if (daily.hubTimer) { clearInterval(daily.hubTimer); daily.hubTimer = null; } }
+  function dailyHubTick() {
+    if (state.mode !== 'daily-hub') { stopDailyHubTimer(); return; }
+    const countEl = $('#daily-count'); if (countEl) countEl.textContent = 'Nuevo reto en ' + fmtCountdown(msToNextDaily());
+    const k = dailyDayKey();
+    if (k !== daily.day) { daily.day = k; renderDailyHub(); }
+    if (daily.group && !daily.connected && !daily.syncing && Date.now() - daily.lastTry > 6000) openGroupSync();
+  }
+
+  function openDailyHub(opts) {
+    opts = opts || {};
+    daily.day = dailyDayKey();
+    setAppMode('daily-hub');
+    const noteEl = $('#group-note'), err = $('#group-error'), codeEl = $('#group-code'), nameEl = $('#daily-name');
+    if (noteEl) noteEl.hidden = true;
+    if (err) err.hidden = true;
+    if (nameEl) nameEl.value = prefs.name || 'Jugador';
+    if (daily.group) {
+      if (opts.invite && opts.invite !== daily.group.code) {
+        toast('Ya estás en el grupo ' + daily.group.code + '. Sal del grupo para unirte a otro.');
+        cleanGroupInviteUrl();
+      }
+    } else if (opts.invite) {
+      daily.inviteCode = opts.invite;
+      if (codeEl) codeEl.value = opts.invite;
+      if (noteEl) {
+        noteEl.innerHTML = 'Te han invitado al grupo <strong>' + escapeHtml(opts.invite) + '</strong>. Escribe tu nombre y pulsa <strong>Unirse</strong>.';
+        noteEl.hidden = false;
+      }
+    } else {
+      daily.inviteCode = null;
+      if (codeEl) codeEl.value = '';
+    }
+    if (daily.leavingArmed) resetLeaveGroupButton();
+    renderDailyHub();
+    startDailyHubTimer();
+    if (daily.group) {
+      if (!daily.connected || daily.subscribedCode !== daily.group.code) openGroupSync();
+    } else if (!cloud.handlers.size && cloud.client) {
+      cloudClose();
+    }
+    Sound.click();
+  }
+
+  function returnToDailyHub() {
+    state.resultToken++;
+    closeOverlay('ov-daily-result', true);
+    daily.day = dailyDayKey();
+    setAppMode('daily-hub');
+    renderDailyHub();
+    startDailyHubTimer();
+    if (daily.group && (!daily.connected || daily.subscribedCode !== daily.group.code)) openGroupSync();
+  }
+
+  function closeDailyHub() {
+    stopDailyHubTimer();
+    unsubscribeGroupTopics();
+    daily.connected = false; daily.syncing = false; daily.inviteCode = null;
+    daily.members.clear(); daily.results.clear();
+    daily.lastTry = 0;
+  }
+
+  function onHudExit() {
+    if (state.mode === 'daily') {
+      pauseDailyTimer();
+      returnToDailyHub();
+    } else {
+      exitRace();
+    }
+  }
+
+  // ---------- resultado del reto diario ----------
+  function updateDailyResultGroupHint(res) {
+    const groupEl = $('#daily-res-group'); if (!groupEl) return;
+    if (!daily.group) { groupEl.hidden = true; return; }
+    const pid = daily.group.pid;
+    const played = dailyLeaderboard(res.day).filter((r) => r.result);
+    const pos = played.findIndex((r) => r.pid === pid) + 1;
+    const n = played.length;
+    let msg;
+    if (pos === 1 && n > 1) msg = '¡Lideras el grupo hoy! ' + n + ' ya lo habéis hecho.';
+    else if (pos > 1 && n > 1) msg = 'Hoy vas ' + pos + 'º de ' + n + ' en el grupo.';
+    else if (pos === 1) msg = 'Eres el primero del grupo en completar el reto de hoy.';
+    else msg = 'Resultado guardado en tu grupo.';
+    if (!daily.connected) msg += ' Sin conexión: se enviará al reconectar.';
+    else if (n <= 1) msg += ' A ver quién lo hace antes que tú.';
+    groupEl.textContent = msg; groupEl.hidden = false;
+  }
+  function showDailyResult(res) {
+    const won = !!res.won;
+    const badge = $('#daily-res-badge');
+    badge.className = 'res-badge ' + (won ? 'win' : 'lose');
+    badge.innerHTML = won ? ICON.trophy : ICON.mineBig;
+    $('#daily-res-title').textContent = won ? '¡Reto diario superado!' : '¡BOOM!';
+    const lv = E.LEVELS[E.DAILY_LEVEL];
+    $('#daily-res-sub').textContent = won
+      ? 'Has despejado el campo de ' + lv.name + ' de hoy en ' + fmtTime(res.time) + '.'
+      : 'Una mina te ha parado en el reto de hoy (' + lv.name + '). Has despejado el ' + res.pct + '% del campo.';
+    $('#daily-res-time').textContent = fmtTime(res.time);
+    $('#daily-res-label2').textContent = won ? 'Despejado' : 'Progreso';
+    $('#daily-res-pct').textContent = (won ? 100 : res.pct) + '%';
+    $('#daily-res-hub').textContent = daily.group ? 'Ver clasificación' : 'Volver al reto diario';
+    updateDailyResultGroupHint(res);
+    openOverlay('ov-daily-result');
+  }
+
+  /* ============================================================
      Eventos
      ============================================================ */
   function bindEvents() {
@@ -1855,13 +2657,13 @@
 
     // HUD
     $('#btn-menu').addEventListener('click', openMenu);
-    $('#btn-hud-exit').addEventListener('click', exitRace);
+    $('#btn-hud-exit').addEventListener('click', onHudExit);
     $('#flag-mode').addEventListener('click', () => {
       prefs.flagMode = !prefs.flagMode; savePrefs();
       updateFlagBtn(); Sound.click(); buzz(10);
     });
     $('#face-btn').addEventListener('click', () => {
-      if (state.mode === 'duel-race') return;
+      if (state.mode === 'duel-race' || state.mode === 'daily') return;
       Sound.click();
       newSoloGame(state.level);
     });
@@ -1875,6 +2677,7 @@
       Sound.click();
       if (lvl !== state.level) loadSoloLevel(lvl);
     });
+    $('#menu-daily').addEventListener('click', () => { closeOverlay('ov-menu', true); saveSoloGame(); openDailyHub(); });
     $('#menu-duel').addEventListener('click', () => { closeOverlay('ov-menu', true); openDuelLobby(); });
     $('#menu-stats').addEventListener('click', () => {
       closeOverlay('ov-menu', true); renderStats(); resetStatsButton(); openOverlay('ov-stats'); Sound.click();
@@ -1961,6 +2764,27 @@
     });
     $('#dres-leave').addEventListener('click', async () => { await leaveRoom(); showDuelLobby(); });
 
+    // reto diario y grupo
+    $('#btn-daily-back').addEventListener('click', () => { closeDailyHub(); goSolo(); });
+    $('#btn-daily-play').addEventListener('click', () => { Sound.unlock(); startDailyAttempt(); });
+    $('#btn-group-create').addEventListener('click', () => { Sound.unlock(); createGroup(); });
+    $('#group-join-form').addEventListener('submit', (e) => { e.preventDefault(); Sound.unlock(); joinGroup(); });
+    $('#group-code').addEventListener('input', (e) => {
+      e.target.value = (e.target.value || '').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4);
+    });
+    $('#daily-name').addEventListener('change', (e) => {
+      const v = (e.target.value || '').trim().replace(/\s+/g, ' ').slice(0, 16);
+      prefs.name = v || 'Jugador'; e.target.value = prefs.name; savePrefs();
+    });
+    $('#btn-copy-group-link').addEventListener('click', async () => {
+      const url = $('#btn-copy-group-link').dataset.url || '';
+      const ok = await copyText(url);
+      toast(ok ? 'Enlace copiado' : 'No se pudo copiar. Mantén pulsado el enlace.');
+    });
+    $('#btn-group-leave').addEventListener('click', onLeaveGroupClick);
+    $('#daily-res-hub').addEventListener('click', () => { closeOverlay('ov-daily-result', true); returnToDailyHub(); });
+    $('#daily-res-close').addEventListener('click', () => closeOverlay('ov-daily-result'));
+
     // tamaño / orientación
     if (window.ResizeObserver) {
       const vp = $('#board-viewport');
@@ -1986,6 +2810,7 @@
 
     const params = new URLSearchParams(location.search);
     const sala = (params.get('sala') || params.get('code') || '').trim().toUpperCase();
+    const grupo = (params.get('grupo') || params.get('reto') || '').trim().toUpperCase();
 
     // Cargar el juego individual de fondo (también sirve de respaldo al salir del duelo)
     state.mode = 'solo';
@@ -1999,16 +2824,30 @@
       showDuelLobby(sala);
       return;
     }
+    if (grupo && /^[A-Z]{4}$/.test(grupo)) {
+      loadSoloLevel(state.level);
+      openDailyHub({ invite: grupo });
+      return;
+    }
+    const today = dailyDayKey();
+    if (!dailyResultFor(today) && dailyInProgress(today)) {
+      loadSoloLevel(state.level);
+      startDailyAttempt();
+      if (daily.group) openGroupSync();   // reconecta el grupo para enviar el resultado al terminar
+      return;
+    }
     loadSoloLevel(state.level);
   }
 
   // Gancho de depuración solo con ?debug en la URL (para pruebas automatizadas)
   if (/[?&]debug\b/.test(location.search)) {
     window.__bm = {
-      state: state, duel: duel, prefs: prefs, stats: stats, E: E, cloud: cloud,
+      state: state, duel: duel, prefs: prefs, stats: stats, E: E, cloud: cloud, daily: daily, dailyStore: dailyStore,
       newSoloGame: newSoloGame, loadSoloLevel: loadSoloLevel, tapIndex: tapIndex, handleResult: handleResult,
       buildBoard: buildBoard, updateHud: updateHud, updateClock: updateClock, applyRoom: applyRoom, showDuelLobby: showDuelLobby,
       enterDuelWait: enterDuelWait, leaveRoom: leaveRoom, handleRoomGone: handleRoomGone, tryResumeDuel: tryResumeDuel,
+      openDailyHub: openDailyHub, startDailyAttempt: startDailyAttempt, dailyDayKey: dailyDayKey, dailyLeaderboard: dailyLeaderboard,
+      dailyStats: dailyStats, finishDaily: finishDaily, createGroup: createGroup, joinGroup: joinGroup, doLeaveGroup: doLeaveGroup,
       layoutBoard: layoutBoard, paintCell: paintCell, paintRevealed: paintRevealed, openMenu: openMenu, closeOverlay: closeOverlay,
     };
   }

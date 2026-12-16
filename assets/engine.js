@@ -79,7 +79,8 @@
     }
   }
 
-  function fillRandom(g, firstIdx) {
+  function fillRandom(g, firstIdx, rand) {
+    rand = rand || Math.random;
     const t = topology(g.rows, g.cols);
     const n = t.n;
     const blocked = new Uint8Array(n);
@@ -91,7 +92,7 @@
     g.mine.fill(0);
     const total = cands.length;
     for (let k = 0; k < g.mines; k++) {
-      const j = k + Math.floor(Math.random() * (total - k));
+      const j = k + Math.floor(rand() * (total - k));
       const tmp = cands[k]; cands[k] = cands[j]; cands[j] = tmp;
       g.mine[cands[k]] = 1;
     }
@@ -411,6 +412,75 @@
     return best || createBoard(levelKey, { noGuess: opts.noGuess });
   }
 
+  /* ---------- reto diario (tablero determinista a partir de la fecha) ---------- */
+  const DAILY_LEVEL = 'intermediate';
+
+  // PRNG con semilla (mulberry32) + hash de cadena: mismo día → mismo tablero en cualquier dispositivo.
+  function hashStr(str) {
+    let h = 1779033703 ^ str.length;
+    for (let i = 0; i < str.length; i++) {
+      h = Math.imul(h ^ str.charCodeAt(i), 3432918353);
+      h = (h << 13) | (h >>> 19);
+    }
+    h = Math.imul(h ^ (h >>> 16), 2246822507);
+    h = Math.imul(h ^ (h >>> 13), 3266489909);
+    return (h ^ (h >>> 16)) >>> 0;
+  }
+  function mulberry32(a) {
+    return function () {
+      a |= 0; a = (a + 0x6D2B79F5) | 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+  // Casillas que abre el primer clic (zona 3×3 + expansión de ceros).
+  function openingRevealSize(g, firstIdx) {
+    const t = topology(g.rows, g.cols);
+    const seen = new Uint8Array(t.n);
+    const stack = [firstIdx];
+    let count = 0;
+    while (stack.length) {
+      const i = stack.pop();
+      if (seen[i]) continue;
+      seen[i] = 1; count++;
+      if (g.adj[i] === 0) {
+        const list = t.nb[i];
+        for (let k = 0; k < list.length; k++) if (!seen[list[k]]) stack.push(list[k]);
+      }
+    }
+    return count;
+  }
+  // Generación sin adivinar 100 % determinista: sin límites de tiempo, solo intentos contados.
+  function fillNoGuessDeterministic(g, firstIdx, rand, maxAttempts, minOpening, maxOpening) {
+    for (let a = 0; a < maxAttempts; a++) {
+      fillRandom(g, firstIdx, rand);
+      const sz = openingRevealSize(g, firstIdx);
+      if (minOpening && sz < minOpening) continue;
+      if (maxOpening && sz > maxOpening) continue;
+      if (isSolvable(g.rows, g.cols, g.mines, g.mine, g.adj, firstIdx)) return { ok: true, attempts: a + 1 };
+    }
+    return { ok: false, attempts: maxAttempts };
+  }
+  // Tablero del reto diario: apertura fija en el centro, minas y adyacencias derivadas de dayKey.
+  function createDailyBoard(dayKey, opts) {
+    opts = opts || {};
+    const lv = LEVELS[opts.level] || LEVELS[DAILY_LEVEL];
+    const key = String(dayKey == null ? '' : dayKey);
+    const rand = mulberry32(hashStr('buscaminas-daily-v1|' + key + '|' + lv.key));
+    const g = createGame(lv.key, { noGuess: true });
+    const opening = Math.floor(lv.rows / 2) * lv.cols + Math.floor(lv.cols / 2);
+    const minOpening = opts.minOpening == null ? 8 : opts.minOpening;
+    const maxOpening = opts.maxOpening == null ? 64 : opts.maxOpening;
+    const res = fillNoGuessDeterministic(g, opening, rand, opts.maxAttempts || 500, minOpening, maxOpening);
+    g.status = 'playing';
+    return {
+      level: lv.key, day: key, rows: lv.rows, cols: lv.cols, mines: lv.mines, opening: opening,
+      noGuess: true, solvable: res.ok, attempts: res.attempts,
+      mine: Array.from(g.mine), adj: Array.from(g.adj),
+    };
+  }
+
   function startBoard(levelKey, board) {
     const lv = LEVELS[levelKey];
     if (!lv || !board || typeof board !== 'object') return null;
@@ -491,5 +561,8 @@
     createBoard: createBoard,
     createRaceBoard: createRaceBoard,
     startBoard: startBoard,
+    DAILY_LEVEL: DAILY_LEVEL,
+    createDailyBoard: createDailyBoard,
+    openingRevealSize: openingRevealSize,
   };
 });

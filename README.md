@@ -1,6 +1,6 @@
 # Buscaminas — Despeja el campo
 
-Buscaminas para móvil en español, instalable como **PWA** y con **duelo 1v1 online** sobre el mismo tablero.
+Buscaminas para móvil en español, instalable como **PWA**, con **Reto diario para jugar con amigos** (cada uno cuando quiera, con clasificación y estadísticas) y **duelo 1v1 online** sobre el mismo tablero.
 
 **Jugar:** https://andresfb8.github.io/buscaminas/
 
@@ -18,15 +18,17 @@ Una vez cargada, la modalidad individual funciona sin conexión.
 - Tableros **sin adivinar** por defecto (generador con solver de deducción).
 - HUD compacta y tablero a pantalla completa, temas Día/Noche, sonido y vibración.
 - Pulsación larga o botón de bandera, despeje en cadena, estadísticas y récords locales.
-- **Duelo 1v1 online:** sala con código de 4 letras, QR y enlace; mismo campo, cuenta atrás sincronizada, progreso en directo y revancha.
+- **Reto diario:** cada día (hora de Madrid) hay un campo Intermedio determinista, igual para todos y sin adivinar. Un intento puntuable al día; el reloj arranca con tu primera jugada y se puede pausar y continuar.
+- **Grupo de amigos (asíncrono):** crea un grupo con código de 4 letras, QR y enlace; cada amigo juega cuando puede y su tiempo aparece en directo en la clasificación de hoy. Estadísticas de los últimos 30 días: días jugados, victorias, mejor tiempo, media y racha.
+- **Duelo 1v1 online:** sala con código, QR y enlace; mismo campo, cuenta atrás sincronizada, progreso en directo y revancha.
 
 ## Estructura
 
 - `index.html`, `assets/` — juego (HTML/CSS/JS, fuentes e iconos locales).
 - `manifest.webmanifest`, `sw.js` — PWA (instalación y caché offline).
-- `assets/vendor/` — `mqtt.min.js` (duelo online por MQTT/WSS) y `qrcode.js` (QR de sala).
+- `assets/vendor/` — `mqtt.min.js` (online por MQTT/WSS) y `qrcode.js` (QR de sala/grupo).
 - `server.py`, `iniciar_servidor.bat` — servidor local opcional para abrir el juego en la Wi-Fi de casa.
-- `tests/` — pruebas del motor (Node) y de interfaz/duelo (Playwright).
+- `tests/` — pruebas del motor (Node) y de interfaz, duelo y reto diario (Playwright).
 - `LEEME.txt` — instrucciones de juego.
 
 ## Desarrollo y pruebas
@@ -36,10 +38,14 @@ node tests/engine.test.js
 # con la app servida en http://127.0.0.1:8080 (python server.py 8080):
 python tests/smoke_ui.py
 python tests/smoke_duel.py
+python tests/smoke_daily.py
 # también contra la versión publicada:
-# BM_BASE=https://andresfb8.github.io/buscaminas python tests/smoke_duel.py
+# BM_BASE=https://andresfb8.github.io/buscaminas python tests/smoke_daily.py
 ```
 
-## Duelo online
+## Arquitectura online
 
-El duelo usa un broker MQTT público (`wss://broker.emqx.io:8084/mqtt`) con temas por sala (`buscaminas/v1/r/<CÓDIGO>/state` y `/ev`). El anfitrión es la autoridad de la sala y publica el estado retenido; el invitado envía eventos. No hay cuentas ni servidor propio: si el anfitrión cierra la página, la sala se cierra.
+Sin backend propio: todo viaja por brokers MQTT públicos con WSS y MQTT 5 (`wss://broker.hivemq.com:8884/mqtt` como principal y `wss://broker.emqx.io:8084/mqtt` como respaldo). Al conectar se comprueba que el broker guarda mensajes retenidos y se elige el primero que funciona.
+
+- **Duelos** (`buscaminas/v1/r/<CÓDIGO>/…`): el anfitrión es la autoridad y publica el estado retenido; el invitado envía eventos. Si el anfitrión cierra la página, la sala se cierra.
+- **Reto diario / grupos** (`buscaminas/v1/g/<CÓDIGO>/…`): cada miembro escribe solo sus temas retenidos (`members/<pid>` y `day/<AAAA-MM-DD>/<pid>`, con caducidad de 90 y 35 días); los demás se suscriben con comodines y calculan clasificación y estadísticas en local. Al salir del grupo se borran los temas propios.

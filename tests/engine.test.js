@@ -267,6 +267,36 @@ test('race boards: valid, solvable and with a sensible opening size', () => {
   }
 });
 
+test('daily boards: same day → same board, valid, solvable and with a bounded opening', () => {
+  assert.strictEqual(E.DAILY_LEVEL, 'intermediate');
+  for (const day of ['2026-01-01', '2026-02-29', '2026-07-03', '2026-12-16', '2027-06-15', '2028-02-29']) {
+    const a = E.createDailyBoard(day), b = E.createDailyBoard(day);
+    assert.strictEqual(a.level, 'intermediate');
+    assert.strictEqual(a.day, day);
+    assert.deepStrictEqual(a.mine, b.mine);
+    assert.deepStrictEqual(a.adj, b.adj);
+    assert.strictEqual(a.opening, b.opening);
+    assert.strictEqual(a.attempts, b.attempts);
+    const lv = E.LEVELS.intermediate;
+    assert.deepStrictEqual([a.rows, a.cols, a.mines], [lv.rows, lv.cols, lv.mines]);
+    let mines = 0; for (const m of a.mine) mines += m;
+    assert.strictEqual(mines, lv.mines);
+    assert.strictEqual(a.mine[a.opening], 0);
+    assert.strictEqual(a.solvable, true);
+    assert.ok(E.isSolvable(a.rows, a.cols, a.mines, a.mine, a.adj, a.opening));
+    const st = E.startBoard(a.level, JSON.parse(JSON.stringify(a)));
+    assert.ok(st && st.game.status === 'playing');
+    assert.ok(st.cells.length >= 8 && st.cells.length <= 64, 'opening size ' + st.cells.length);
+  }
+  const d1 = E.createDailyBoard('2026-12-16'), d2 = E.createDailyBoard('2026-12-17');
+  assert.notDeepStrictEqual(d1.mine, d2.mine);
+  // dos jugadores que empiezan el mismo día ven exactamente la misma apertura
+  const s1 = E.startBoard(d1.level, JSON.parse(JSON.stringify(d1))), s2 = E.startBoard(d1.level, JSON.parse(JSON.stringify(d1)));
+  assert.deepStrictEqual(s1.cells.map(c => c.idx), s2.cells.map(c => c.idx));
+  assert.deepStrictEqual(Array.from(s1.game.mine), Array.from(s2.game.mine));
+  assert.deepStrictEqual(Array.from(s1.game.revealed), Array.from(s2.game.revealed));
+});
+
 console.log('\nBenchmark: no-guess generation');
 for (const key of E.LEVEL_ORDER) {
   const trials = (key === 'master') ? 40 : 60;

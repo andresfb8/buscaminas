@@ -1,22 +1,22 @@
-# Buscaminas — producto (v1.3)
+# Buscaminas — producto (v1.4)
 
 ## Qué es
-Juego de buscaminas web **PWA instalable** pensado para jugar en el móvil (y en el PC). Incluye modo individual (funciona sin conexión una vez cargado) y **duelo 1v1 online** en tiempo real sobre el mismo tablero.
+Juego de buscaminas web **PWA instalable** pensado para jugar en el móvil (y en el PC). Incluye modo individual (funciona sin conexión una vez cargado), **Reto diario con grupo de amigos** (asíncrono) y **duelo 1v1 online** en tiempo real sobre el mismo tablero.
 
 - URL pública (GitHub Pages, HTTPS): `https://andresfb8.github.io/buscaminas/`
 - Código: `https://github.com/andresfb8/buscaminas`
 - Carpeta local: `C:\Users\Usuario\Desktop\Antigravity\buscaminas`
 
 ## Supuestos (brief del usuario)
-- El usuario quiere «el mejor buscaminas para jugar en mi móvil» y poder jugar **con su novia** para ver quién resuelve antes el mismo mapa.
+- Quiere «el mejor buscaminas para jugar en mi móvil» y poder jugar **con su novia y amigos**: en directo (duelo 1v1) o cada uno cuando pueda (reto diario con tiempos y estadísticas).
 - Quiere **aprovechar toda la pantalla** sin que las casillas queden demasiado pequeñas para el dedo ni saltos bruscos de dificultad.
 - Idioma: español (España). Sin cuentas ni coste.
 - El móvil es táctil, en vertical, a una mano.
 
 ## Interfaz de juego
-- **HUD compacta** arriba (52 px): menú ☰ · minas restantes · cara (nueva partida) · tiempo · botón de modo bandera.
+- **HUD compacta** arriba (52 px): menú ☰ · minas restantes · cara (nueva partida) · tiempo · botón de modo bandera. En el reto diario y en la carrera de duelo, ☰ se sustituye por ← (volver/salir) y la cara se desactiva.
 - **Tablero a pantalla completa**: ocupa todo el alto y ancho disponibles; las celdas se dimensionan solas (≥ 20 px en todos los niveles: 39 px en Principiante, 22 px en Intermedio/Avanzado, 20 px en Experto/Maestro).
-- El **menú ☰** agrupa: selector de campo (5 niveles con tamaño, minas y récord), Duelo 1v1, Estadísticas y Ajustes.
+- El **menú ☰** agrupa: selector de campo (5 niveles con tamaño, minas y récord), Reto diario, Duelo 1v1, Estadísticas y Ajustes.
 - Coach flotante solo la primera vez (no ocupa espacio).
 
 ## Modos
@@ -27,20 +27,23 @@ Juego de buscaminas web **PWA instalable** pensado para jugar en el móvil (y en
    - Experto: 18×26 · 86 minas (468 casillas, 20 px)
    - Maestro: 18×30 · 110 minas (540 casillas, 20 px; llena la pantalla)
    Primera pulsación siempre segura (zona 3×3). Generación «Sin adivinar» por defecto (solver de deducción). Bandera con pulsación larga o botón de modo bandera. Despeje en cadena al tocar un número con sus banderas. Estadísticas y mejor tiempo locales. Continúa la partida al recargar.
-2. **Duelo 1v1 online**: el anfitrión crea una sala (código de 4 letras, QR y enlace) eligiendo nivel; el otro se une desde cualquier móvil con internet; cuenta atrás sincronizada; ambos juegan **el mismo tablero** con la misma apertura; barra de progreso del rival en directo; gana quien despeje antes o quien no pise una mina; revancha inmediata con nuevo tablero. El invitado puede recargar y retomar la partida.
+2. **Reto diario + grupo de amigos (asíncrono)**:
+   - Cada día (calendario de `Europe/Madrid`) hay un tablero determinista: Intermedio 16×16 · 40 minas, sin adivinar, apertura fija en el centro con entre 8 y 64 casillas abiertas. Se genera con PRNG sembrado por la fecha (`engine.createDailyBoard(dayKey)`), idéntico en todos los dispositivos.
+   - **Un intento puntuable por persona y día.** El reloj arranca con la primera acción; salir al hub lo pausa y se puede continuar (también tras recargar). Al terminar se guarda el resultado local (tiempo, % despejado, victoria/derrota) y se publica en el grupo.
+   - **Grupo**: se crea con un código aleatorio de 4 letras (QR + enlace `?grupo=CODIGO`); los amigos se unen cuando quieran con enlace o código + nombre. Clasificación de hoy en directo (victorias por tiempo; derrotas por % despejado; pendientes al final) y tabla de estadísticas de los últimos 30 días: días jugados, victorias, mejor tiempo, tiempo medio y racha de días seguidos. El historial local (hasta ~30 días) se publica al entrar en un grupo. «Salir del grupo» (doble toque) retira la ficha y los resultados propios del grupo.
+   - Sin grupo también se juega: el hub muestra el resultado de hoy y las estadísticas personales (días, victorias, mejor tiempo, racha).
+3. **Duelo 1v1 online**: el anfitrión crea una sala (código de 4 letras, QR y enlace) eligiendo nivel; el otro se une; cuenta atrás sincronizada; ambos juegan **el mismo tablero** con la misma apertura; barra de progreso del rival en directo; gana quien despeje antes o quien no pise una mina; revancha inmediata con nuevo tablero. El invitado puede recargar y retomar la partida.
 
 ## PWA
 - `manifest.webmanifest` + service worker (`sw.js`, red primero y caché de respaldo) + iconos 192/512/maskable + capturas.
 - Instalable en Android (Chrome: «Instalar aplicación») e iOS (Safari: «Añadir a pantalla de inicio»); en iOS usa icono táctil y modo standalone.
 - Rutas relativas: funciona igual en la raíz (`http://localhost:8080/`) que en un subdirectorio (`/buscaminas/`).
-- Sin conexión: el shell y el juego individual quedan cacheados; el duelo online requiere internet.
+- Sin conexión: el shell y el juego individual quedan cacheados; duelo y reto diario online requieren internet.
 
-## Duelo online: arquitectura
-- Sin backend propio: salas efímeras sobre un broker MQTT público (`wss://broker.emqx.io:8084/mqtt`, MQTT 5 sobre WebSocket cifrado).
-- El **anfitrión es la autoridad**: guarda la sala en memoria, valida eventos del invitado y publica el estado como mensaje retenido (con caducidad de 6 h) en `buscaminas/v1/r/<CÓDIGO>/state`.
-- El **invitado** se suscribe al estado y publica eventos (`join`, `ping`, `progress`, `finish`, `rematch-request`, `leave`) en `buscaminas/v1/r/<CÓDIGO>/ev`.
-- Sincronización de reloj por ping/pong (RTT/2); presencia por latido (anfitrión cada 2 s, invitado cada 1,8 s); si el anfitrión desaparece, el invitado avisa y cierra la sala a los 30 s.
-- Al salir, el anfitrión borra el mensaje retenido y avisa con `closed`.
+## Arquitectura online (sin backend propio)
+- Todo viaja por brokers MQTT públicos con WSS y MQTT 5. Lista ordenada: HiveMQ (`wss://broker.hivemq.com:8884/mqtt`) y EMQX (`wss://broker.emqx.io:8084/mqtt`). Al conectar se hace un **autodiagnóstico de mensajes retenidos** (publicar un retenido efímero y recibirlo al suscribirse) y se elige el primer broker sano; el resultado se cachea 4 minutos. Así, si un broker deja de guardar retenidos (EMQX lo hizo durante el desarrollo), se usa el otro automáticamente.
+- **Duelos** (`buscaminas/v1/r/<CÓDIGO>/…`): el anfitrión es la autoridad, guarda la sala en memoria y publica el estado como mensaje retenido (caducidad 6 h); el invitado publica eventos (`join`, `ping`, `progress`, `finish`, `rematch-request`, `leave`). Reloj por ping/pong (RTT/2), presencia por latido y cierre por inactividad del anfitrión.
+- **Reto diario / grupos** (`buscaminas/v1/g/<CÓDIGO>/…`): cada miembro escribe solo sus propios temas retenidos: `members/<pid>` (ficha, caducidad 90 días) y `day/<AAAA-MM-DD>/<pid>` (resultado, caducidad 35 días). Los clientes se suscriben con comodines (`members/+` y `day/+/+`) y construyen la clasificación y las estadísticas localmente; al salir del grupo se borran los temas propios con payload vacío y los demás lo reflejan al instante.
 
 ## Requisitos de calidad
 - Táctil fiable: pulsación larga con realimentación visual, sin selección de texto ni menús contextuales.

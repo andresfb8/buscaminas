@@ -1,4 +1,4 @@
-BUSCAMINAS — cómo jugar (v1.3 · PWA online)
+BUSCAMINAS — cómo jugar (v1.4 · PWA online)
 ===========================================
 
 URL DE LA PWA (para cualquier móvil o PC, con internet):
@@ -6,8 +6,8 @@ URL DE LA PWA (para cualquier móvil o PC, con internet):
 
   - Es una PWA instalable: se abre a pantalla completa como una app.
   - Una vez cargada, el juego individual funciona sin conexión.
-  - El duelo 1v1 va por internet: los dos móviles ya NO tienen que estar en
-    la misma Wi-Fi.
+  - El duelo 1v1 y el reto diario van por internet: los móviles ya NO tienen
+    que estar en la misma Wi-Fi.
   - Copia del proyecto en este PC:  C:\Users\Usuario\Desktop\Antigravity\buscaminas
 
 INSTALAR EN EL MÓVIL
@@ -19,7 +19,7 @@ INSTALAR EN EL MÓVIL
 
 CONTROLES (HUD compacta arriba)
 -------------------------------
-[☰]  Menú: niveles, duelo 1v1, estadísticas y ajustes
+[☰]  Menú: niveles, reto diario, duelo 1v1, estadísticas y ajustes
 [⚑ 010]  Minas restantes
 [🙂]  Cara: nueva partida
 [00:00]  Tiempo
@@ -38,8 +38,33 @@ Toca para descubrir (la primera casilla siempre abre zona segura).
 Toca un número con sus banderas puestas para despejar alrededor.
 "Sin adivinar" (en Ajustes) genera tableros que se resuelven solo con lógica.
 
-DUELO 1v1 ONLINE (mismo campo para los dos)
--------------------------------------------
+RETO DIARIO (el mismo campo para todos, cada uno cuando quiera)
+---------------------------------------------------------------
+- ☰ -> "Reto diario".
+- Cada día (hora de Madrid) hay un campo Intermedio 16×16 con 40 minas,
+  generado de forma determinista: es idéntico para todo el mundo y sin
+  adivinar. Arriba verás cuánto falta para el siguiente reto.
+- Cada persona tiene UN intento puntuable al día. El reloj empieza con tu
+  primera jugada; si sales al hub, se pausa y puedes continuar luego.
+- Grupo de amigos:
+  * Uno crea el grupo ("Crear grupo") y comparte el código de 4 letras, el
+    QR o el enlace (https://andresfb8.github.io/buscaminas/?grupo=CODIGO).
+  * Los amigos entran con el enlace o con el código + su nombre.
+  * Cada uno juega cuando puede: en cuanto termina, su tiempo aparece en
+    directo en la clasificación de hoy de todo el grupo.
+  * Clasificación de hoy: victorias ordenadas por tiempo y, si alguien pisa
+    una mina, por % de campo despejado; los que aún no lo han hecho salen
+    como "Pendiente".
+  * Estadísticas del grupo (últimos 30 días): días jugados, victorias,
+    mejor tiempo, tiempo medio y racha de días seguidos.
+- Si ya habías jugado el reto antes de crear/entrar en un grupo, tu
+  historial local (hasta 30 días) se publica automáticamente en el grupo.
+- Solo cuenta el intento del día: al terminar, el botón desaparece hasta
+  mañana. "Salir del grupo" (dos toques) borra tu ficha y tus resultados
+  del grupo; tu historial local se conserva.
+
+DUELO 1v1 ONLINE (mismo campo para los dos, en directo)
+-------------------------------------------------------
 - Solo hace falta internet en los dos móviles.
 - Móvil A: ☰ -> "Duelo 1v1" -> nombre -> nivel -> "Crear sala".
 - Móvil B: escanea el QR de la sala (o abre el enlace / escribe el código
@@ -47,17 +72,27 @@ DUELO 1v1 ONLINE (mismo campo para los dos)
 - Móvil A: "Empezar duelo". Cuenta atrás 3-2-1 y... ¡a despejar!
 - Gana quien despeje el campo antes o quien no pise una mina.
 - Al terminar: "Revancha" (nuevo tablero) o "Salir".
-- Cómo funciona: la sala viaja por un broker MQTT público (broker.emqx.io,
-  conexión cifrada WSS) con un código aleatorio de 4 letras; no hay cuentas
-  ni servidor propio. Si el anfitrión cierra la página, la sala se cierra
-  (el invitado lo ve y vuelve al lobby).
+
+CÓMO FUNCIONA POR DENTRO (sin servidor propio)
+----------------------------------------------
+- Salas, grupos y resultados viajan por brokers MQTT públicos con conexión
+  cifrada WSS: HiveMQ (broker.hivemq.com) como principal y EMQX
+  (broker.emqx.io) como respaldo. Al conectar se comprueba que el broker
+  guarda mensajes retenidos y, si no, se cambia automáticamente.
+- Las salas de duelo usan códigos aleatorios de 4 letras y viven solo
+  mientras el anfitrión tiene la página abierta.
+- Los grupos del reto diario usan mensajes retenidos por jugador (cada uno
+  escribe solo lo suyo) que caducan solos: 90 días la ficha de miembro y
+  35 días cada resultado.
+- No hay cuentas ni base de datos. Los mensajes van por temas públicos:
+  no pongas datos personales en el nombre.
 
 SERVIDOR LOCAL EN ESTE PC (opcional, para abrir el juego en casa)
 -----------------------------------------------------------------
 La tarea programada "Buscaminas Server" sigue disponible:
   - En este PC:   http://localhost:8080   (acceso directo "Buscaminas" del Escritorio)
   - En el móvil:  http://192.168.1.4:8080  (misma Wi-Fi)
-  - El servidor local sirve la misma app v1.3 (el duelo también va por internet).
+  - El servidor local sirve la misma app v1.4 (duelo y reto diario también van por internet).
   - Si no responde: doble clic en iniciar_servidor.bat (o Programador de tareas
     -> "Buscaminas Server" -> Ejecutar). Registro: server.log
 
@@ -65,7 +100,7 @@ ARCHIVOS
 --------
 - index.html, assets/          -> el juego (HTML/CSS/JS, fuentes e iconos locales)
 - manifest.webmanifest, sw.js  -> PWA: instalación y caché sin conexión
-- assets/vendor/               -> mqtt.min.js (duelo online) y qrcode.js (QR de sala)
+- assets/vendor/               -> mqtt.min.js (online) y qrcode.js (QR de sala/grupo)
 - assets/screenshots/          -> capturas para la ficha de instalación
 - server.py                    -> servidor local opcional (sirve la app en Wi-Fi)
 - iniciar_servidor.bat         -> arranca el servidor local a mano

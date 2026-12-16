@@ -2,7 +2,7 @@
   "id": "./",
   "name": "Buscaminas — Despeja el campo",
   "short_name": "Buscaminas",
-  "description": "Buscaminas para móvil: tableros sin adivinar, a pantalla completa y con duelo 1v1 online para jugar el mismo campo.",
+  "description": "Buscaminas para móvil: tableros sin adivinar, a pantalla completa, reto diario con amigos y duelo 1v1 online para jugar el mismo campo.",
   "lang": "es",
   "dir": "ltr",
   "start_url": "./",
@@ -20,6 +20,7 @@
   ],
   "screenshots": [
     { "src": "assets/screenshots/phone.png", "sizes": "390x844", "type": "image/png", "form_factor": "narrow", "label": "Tablero de Buscaminas en el móvil" },
+    { "src": "assets/screenshots/daily.png", "sizes": "390x844", "type": "image/png", "form_factor": "narrow", "label": "Reto diario y grupo de amigos" },
     { "src": "assets/screenshots/wide.png", "sizes": "1280x720", "type": "image/png", "form_factor": "wide", "label": "Buscaminas en pantalla grande" }
   ]
 }

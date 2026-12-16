@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Buscaminas — Despeja el campo</title>
-  <meta name="description" content="Buscaminas para móvil: tableros sin adivinar, a pantalla completa y con duelo 1v1 para jugar el mismo campo.">
+  <meta name="description" content="Buscaminas para móvil: tableros sin adivinar, a pantalla completa, reto diario con amigos y duelo 1v1 online para jugar el mismo campo.">
   <meta name="theme-color" content="#EFE6D4">
   <meta name="color-scheme" content="light dark">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -203,6 +203,95 @@
       </section>
     </main>
 
+    <!-- ============ RETO DIARIO + GRUPO ============ -->
+    <main id="view-daily" class="view view-daily" hidden>
+      <section class="duel-panel daily-panel">
+        <button class="back-link" id="btn-daily-back" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>
+          Volver a solo
+        </button>
+        <header class="duel-head">
+          <h1>Reto <em>diario</em></h1>
+          <p>El mismo campo para todos cada día. Cada uno lo juega cuando puede y comparáis tiempos.</p>
+        </header>
+
+        <section class="daily-today" aria-label="Reto de hoy">
+          <div class="daily-top">
+            <span class="daily-date" id="daily-date">Hoy</span>
+            <span class="daily-count" id="daily-count">Nuevo reto en 00:00:00</span>
+          </div>
+          <p class="daily-meta" id="daily-meta">Intermedio · 16×16 · 40 minas · sin adivinar</p>
+          <div class="daily-status" id="daily-status"></div>
+          <button id="btn-daily-play" class="btn btn-primary btn-block" type="button">Jugar el reto de hoy</button>
+        </section>
+
+        <!-- Sin grupo -->
+        <section id="daily-nogroup" class="daily-groupbox" hidden>
+          <h2 class="daily-h2">Duelo entre amigos</h2>
+          <p class="daily-p">Crea un grupo y comparte el código o el enlace. Veréis quién juega cada día, los tiempos de cada uno y las estadísticas del grupo.</p>
+          <p class="lobby-note" id="group-note" hidden></p>
+          <div class="field">
+            <label for="daily-name">Tu nombre</label>
+            <input id="daily-name" type="text" maxlength="16" autocomplete="off" autocapitalize="words" spellcheck="false" value="Jugador" placeholder="Tu nombre">
+          </div>
+          <button id="btn-group-create" class="btn btn-primary btn-block" type="button">Crear grupo</button>
+          <div class="or"><span>o únete con un código</span></div>
+          <form id="group-join-form" class="join-row" novalidate>
+            <input id="group-code" class="code-input" type="text" inputmode="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="4" placeholder="CÓDIGO" aria-label="Código de grupo">
+            <button type="submit" class="btn btn-secondary" id="btn-group-join">Unirse</button>
+          </form>
+          <p class="form-error" id="group-error" role="alert" hidden></p>
+          <p class="fineprint">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 12.5a10 10 0 0114 0M8.2 15.6a5.6 5.6 0 017.6 0"/><circle cx="12" cy="19" r="1.4" fill="currentColor" stroke="none"/></svg>
+            Los resultados se comparten por internet: cada amigo juega cuando quiera.
+          </p>
+        </section>
+
+        <!-- Con grupo -->
+        <section id="daily-group" class="daily-groupbox" hidden>
+          <header class="duel-head duel-head-center">
+            <p class="room-caption">Grupo <span class="lvl-chip" id="group-count-chip">1 miembro</span></p>
+            <div class="room-code" id="group-code-big" aria-live="polite"></div>
+          </header>
+
+          <div class="qr-card">
+            <img id="group-qr" alt="Código QR para unirse al grupo" width="112" height="112">
+            <div class="qr-text">
+              <strong>Invita a tus amigos</strong>
+              <span>Escanea el QR o comparte este enlace:</span>
+              <code id="group-link">https://…</code>
+              <button id="btn-copy-group-link" class="btn-ghost btn-small" type="button">Copiar enlace</button>
+            </div>
+          </div>
+
+          <h3 class="daily-h3">Hoy <span id="group-today-date"></span></h3>
+          <ul class="daily-board" id="daily-board" aria-label="Clasificación de hoy"></ul>
+
+          <h3 class="daily-h3">Estadísticas del grupo <small>últimos 30 días</small></h3>
+          <div class="daily-stats-wrap">
+            <table class="daily-stats">
+              <thead>
+                <tr>
+                  <th scope="col">Jugador</th>
+                  <th scope="col" title="Días jugados">Días</th>
+                  <th scope="col" title="Victorias">Gan.</th>
+                  <th scope="col" title="Mejor tiempo">Mejor</th>
+                  <th scope="col" title="Tiempo medio">Media</th>
+                  <th scope="col" title="Días seguidos jugando">Racha</th>
+                </tr>
+              </thead>
+              <tbody id="daily-stats-body"></tbody>
+            </table>
+          </div>
+
+          <p class="room-status" id="group-status" aria-live="polite"></p>
+          <div class="sheet-foot">
+            <button class="btn-ghost btn-small" id="btn-group-leave" type="button">Salir del grupo</button>
+          </div>
+        </section>
+      </section>
+    </main>
+
     <!-- ============ MENÚ ============ -->
     <div class="overlay" id="ov-menu" hidden>
       <div class="sheet sheet-menu" role="dialog" aria-modal="true" aria-labelledby="menu-title">
@@ -223,6 +312,14 @@
           <h4 class="menu-h" id="menu-levels-title">Campo</h4>
           <div class="level-grid" id="menu-levels" role="group" aria-labelledby="menu-levels-title"></div>
         </section>
+
+        <button class="menu-row menu-row-daily" id="menu-daily" type="button">
+          <span class="menu-row-ico" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="5" width="17" height="15.5" rx="3.2"/><path d="M3.5 9.6h17M8 3v4M16 3v4"/><path d="M12 12.1l1 2 2.2.3-1.6 1.5.4 2.2-2-1.1-2 1.1.4-2.2-1.6-1.5 2.2-.3z" fill="currentColor" stroke="none"/></svg>
+          </span>
+          <span class="menu-row-text"><strong>Reto diario</strong><small id="menu-daily-sub">El mismo campo para todos cada día</small></span>
+          <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
+        </button>
 
         <button class="menu-row menu-row-duel" id="menu-duel" type="button">
           <span class="menu-row-ico" aria-hidden="true">
@@ -248,7 +345,7 @@
             <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
           </button>
         </div>
-        <p class="version">Buscaminas · v1.3</p>
+        <p class="version">Buscaminas · v1.4</p>
       </div>
     </div>
 
@@ -325,7 +422,25 @@
             <li>Toca un <b>número</b> con sus banderas puestas para despejar las casillas de alrededor.</li>
           </ul>
         </div>
-        <p class="version">Buscaminas · v1.3</p>
+        <p class="version">Buscaminas · v1.4</p>
+      </div>
+    </div>
+
+    <!-- ============ RESULTADO RETO DIARIO ============ -->
+    <div class="overlay" id="ov-daily-result" hidden>
+      <div class="sheet sheet-result" role="dialog" aria-modal="true" aria-labelledby="daily-res-title">
+        <div class="res-badge" id="daily-res-badge" aria-hidden="true"></div>
+        <h3 id="daily-res-title">¡Reto diario superado!</h3>
+        <p id="daily-res-sub"></p>
+        <div class="res-stats">
+          <div><span>Tiempo</span><strong id="daily-res-time">00:00</strong></div>
+          <div><span id="daily-res-label2">Despejado</span><strong id="daily-res-pct">100%</strong></div>
+        </div>
+        <p class="dres-hint" id="daily-res-group" hidden></p>
+        <div class="sheet-actions">
+          <button class="btn btn-primary btn-block" id="daily-res-hub" type="button">Ver clasificación</button>
+          <button class="btn-ghost" id="daily-res-close" type="button">Cerrar</button>
+        </div>
       </div>
     </div>
 

@@ -1,6 +1,6 @@
 /* Service worker de Buscaminas: cachea el shell para jugar sin conexión (se registra en HTTPS o localhost).
    Usa rutas relativas a su propio ámbito para funcionar igual en la raíz que en /buscaminas/. */
-const CACHE = 'buscaminas-v2';
+const CACHE = 'buscaminas-v3';
 const SCOPE = self.registration.scope;
 const INDEX_URL = new URL('./index.html', SCOPE).href;
 const ASSETS = [
@@ -21,6 +21,7 @@ const ASSETS = [
   './assets/icons/icon-maskable-512.png',
   './assets/icons/apple-touch-icon.png',
   './assets/screenshots/phone.png',
+  './assets/screenshots/daily.png',
   './assets/screenshots/wide.png',
 ].map((p) => new URL(p, SCOPE).href);
 
