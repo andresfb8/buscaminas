@@ -90,14 +90,17 @@ with sync_playwright() as p:
         for (let i=0;i<g.revealed.length;i++) if (!g.mine[i] && !g.revealed[i] && i !== keep) { g.revealed[i]=1; g.revealedCount++; }
         __bm.buildBoard(); __bm.state.soloBase = 70; __bm.state.soloStart = Date.now() - 200; return keep; }""")
     time.sleep(0.2); tap_cell(a, keep)
-    wait_until(lambda: a.evaluate("document.getElementById('ov-daily-result').classList.contains('open')"), 8, "overlay resultado A")
+    wait_until(lambda: a.evaluate("!document.getElementById('end-dock').hidden && !document.getElementById('end-result').hidden"), 8, "panel resultado A")
     time.sleep(0.5)
-    title_a = a.inner_text("#daily-res-title")
-    time_a = a.inner_text("#daily-res-time")
-    hint_a = a.inner_text("#daily-res-group")
-    print("A resultado:", title_a, "|", a.inner_text("#daily-res-sub"), "|", time_a, "| grupo:", hint_a)
+    title_a = a.inner_text("#end-title")
+    hint_a = a.inner_text("#end-hint")
+    res_a = a.evaluate("__bm.dailyStore.history[__bm.dailyDayKey()]")
+    time_a = "%02d:%02d" % (res_a["time"] // 60, res_a["time"] % 60)
+    print("A resultado:", title_a, "|", a.inner_text("#end-sub"), "| grupo:", hint_a, "| acciones:", a.inner_text("#end-actions").replace("\n", " | "))
     assert title_a.startswith("¡Reto diario superado")
     assert "primero del grupo" in hint_a
+    assert a.inner_text("#end-sub") == "Intermedio · " + time_a + " · campo despejado."
+    assert a.evaluate("!document.getElementById('end-dock').hidden && document.querySelectorAll('.cell.revealed').length > 0")
     shot(a, "s03_daily_result_win_A.png")
     ok_a = wait_until(lambda: bb.evaluate("Array.from(__bm.daily.results.values()).some(r => r.name === 'Ana' && r.won)"), 8, "B ve el resultado de Ana en directo")
     print("B ve a Ana en directo:", ok_a)
@@ -110,23 +113,33 @@ with sync_playwright() as p:
     bb.evaluate("__bm.state.soloBase = 44; __bm.state.soloStart = Date.now() - 200;")
     hidx = bb.evaluate("""() => { const g = __bm.state.g; for (let i=0;i<g.revealed.length;i++) if (g.mine[i] && !g.revealed[i]) return i; return -1; }""")
     tap_cell(bb, hidx)
-    wait_until(lambda: bb.evaluate("document.getElementById('ov-daily-result').classList.contains('open')"), 8, "overlay resultado B")
+    wait_until(lambda: bb.evaluate("!document.getElementById('end-dock').hidden && !document.getElementById('end-result').hidden"), 8, "panel resultado B")
     time.sleep(0.5)
-    title_b = bb.inner_text("#daily-res-title")
-    hint_b = bb.inner_text("#daily-res-group")
-    pct_b = bb.inner_text("#daily-res-pct")
-    print("B resultado:", title_b, "|", bb.inner_text("#daily-res-sub"), "|", bb.inner_text("#daily-res-time"), "|", pct_b, "| grupo:", hint_b)
+    title_b = bb.inner_text("#end-title")
+    hint_b = bb.inner_text("#end-hint")
+    res_b = bb.evaluate("__bm.dailyStore.history[__bm.dailyDayKey()]")
+    print("B resultado:", title_b, "|", bb.inner_text("#end-sub"), "| grupo:", hint_b, "| acciones:", bb.inner_text("#end-actions").replace("\n", " | "))
     assert title_b == "¡BOOM!" and hint_b.startswith("Hoy vas 2º de 2")
+    assert ("%d%% despejado" % res_b["pct"]) in bb.inner_text("#end-sub")
     shot(bb, "s04_daily_result_lose_B.png")
+    # B revisa su fallo antes de volver al hub
+    bb.locator("#end-primary").click(); time.sleep(0.7)
+    assert bb.evaluate("!document.getElementById('end-rev').hidden && document.getElementById('end-result').hidden")
+    print("B revisión:", bb.inner_text("#rev-sub"), "| pistas:", bb.evaluate("({fatal: document.querySelectorAll('.cell.rev-fatal').length, safe: document.querySelectorAll('.cell.rev-safe').length, mines: document.querySelectorAll('.cell.rev-mine').length})"))
+    assert bb.evaluate("document.querySelectorAll('.cell.rev-fatal').length === 1")
+    assert bb.evaluate("document.querySelectorAll('.cell.rev-safe').length >= 1")
+    shot(bb, "s04b_daily_review_B.png")
+    bb.locator("#rev-back").click(); time.sleep(0.6)
+    assert bb.evaluate("!document.getElementById('end-result').hidden && document.getElementById('end-rev').hidden")
 
     # --- clasificación y estadísticas en A
     wait_until(lambda: a.evaluate("__bm.dailyLeaderboard(__bm.daily.day).filter(r => r.result).length === 2"), 8, "A ve a los dos")
-    a.locator("#daily-res-hub").click(); time.sleep(0.9)
+    a.locator("#end-primary").click(); time.sleep(0.9)
     rows_a = a.evaluate("__bm.dailyLeaderboard(__bm.daily.day).map(r => ({ name: r.name, won: r.result.won, time: r.result.time, pct: r.result.pct }))")
     print("A hub | filas:", rows_a)
     assert [r["name"] for r in rows_a] == ["Ana", "Bea"]
-    assert rows_a[0]["won"] and 70 <= rows_a[0]["time"] <= 73 and rows_a[0]["time"] == int(time_a.split(":")[0]) * 60 + int(time_a.split(":")[1])
-    assert rows_a[1]["won"] is False and rows_a[1]["pct"] == int(pct_b.replace("%", ""))
+    assert rows_a[0]["won"] and 70 <= rows_a[0]["time"] <= 73 and rows_a[0]["time"] == res_a["time"]
+    assert rows_a[1]["won"] is False and rows_a[1]["pct"] == res_b["pct"]
     stats_a = a.evaluate("__bm.dailyStats(30).map(s => ({ name: s.name, days: s.days, wins: s.wins, best: s.best, streak: s.streak }))")
     print("stats A:", stats_a)
     assert stats_a[0]["name"] == "Ana" and stats_a[0]["days"] == 1 and stats_a[0]["wins"] == 1 and stats_a[0]["streak"] == 1
@@ -137,7 +150,7 @@ with sync_playwright() as p:
     shot(a, "s05_daily_hub_group_stats.png")
 
     # --- B vuelve a su hub ("Ver clasificación") y ve la misma clasificación
-    bb.locator("#daily-res-hub").click(); time.sleep(0.9)
+    bb.locator("#end-secondary").click(); time.sleep(0.9)
     assert bb.evaluate("document.getElementById('app').dataset.mode") == "daily-hub"
     rows_b = bb.evaluate("__bm.dailyLeaderboard(__bm.daily.day).map(r => (r.pid === __bm.daily.group.pid ? '(tú) ' : '') + r.name + ':' + (r.result ? (r.result.won ? r.result.time + 's' : r.result.pct + '%') : 'pendiente'))")
     print("B hub | filas:", rows_b)

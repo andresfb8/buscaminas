@@ -1,4 +1,4 @@
-# Buscaminas — producto (v1.4)
+# Buscaminas — producto (v1.5)
 
 ## Qué es
 Juego de buscaminas web **PWA instalable** pensado para jugar en el móvil (y en el PC). Incluye modo individual (funciona sin conexión una vez cargado), **Reto diario con grupo de amigos** (asíncrono) y **duelo 1v1 online** en tiempo real sobre el mismo tablero.
@@ -33,6 +33,15 @@ Juego de buscaminas web **PWA instalable** pensado para jugar en el móvil (y en
    - **Grupo**: se crea con un código aleatorio de 4 letras (QR + enlace `?grupo=CODIGO`); los amigos se unen cuando quieran con enlace o código + nombre. Clasificación de hoy en directo (victorias por tiempo; derrotas por % despejado; pendientes al final) y tabla de estadísticas de los últimos 30 días: días jugados, victorias, mejor tiempo, tiempo medio y racha de días seguidos. El historial local (hasta ~30 días) se publica al entrar en un grupo. «Salir del grupo» (doble toque) retira la ficha y los resultados propios del grupo.
    - Sin grupo también se juega: el hub muestra el resultado de hoy y las estadísticas personales (días, victorias, mejor tiempo, racha).
 3. **Duelo 1v1 online**: el anfitrión crea una sala (código de 4 letras, QR y enlace) eligiendo nivel; el otro se une; cuenta atrás sincronizada; ambos juegan **el mismo tablero** con la misma apertura; barra de progreso del rival en directo; gana quien despeje antes o quien no pise una mina; revancha inmediata con nuevo tablero. El invitado puede recargar y retomar la partida.
+
+## Fin de partida y revisión (v1.5)
+- Al terminar (solo, reto diario o duelo) **no se tapa el tablero**: el resultado aparece en un panel inferior (`#end-dock`) dentro de la vista de juego; el tablero se recoloca encima (el `ResizeObserver` recalcula las celdas) y se ve entero.
+- El panel muestra: icono, título, subtítulo, comparación compacta en duelo (tiempo / % despejado de ambos), pista de revancha o de puesto en el grupo, y acciones: `Jugar otra vez` / `Menú` (solo), `Ver clasificación` (reto diario), `Revancha` / `Pedir revancha` / `Salir` (duelo).
+- **Revisión «¿Qué falló?»** tras perder (solo, reto diario y duelo): instantánea de la posición anterior al fallo (`tapIndex` guarda `revealed`/`flagged` antes de cada toque) y análisis lógico (`engine.analyzePosition`).
+  - El análisis aplica celda única, recuento global y subconjuntos **sin destapar casillas nuevas**, desde la posición y las banderas correctas (las incorrectas se ignoran). Devuelve las jugadas inmediatas ya deducibles: casillas 100 % seguras y minas que se podían marcar.
+  - En el tablero: rojo = donde pisaste la mina; verde = casillas ya seguras; bandera con aro azul = mina deducible; bandera con X = bandera mal puesta. Leyenda y resumen textual ("Con lo que ya sabías, N casillas eran 100 % seguras y M minas se podían deducir…" o "No había ninguna jugada segura deducible: tocaba arriesgar").
+  - «Ver tablero final» repinta el tablero de después de perder. Desde la revisión se puede jugar otra vez / ver clasificación / pedir o iniciar revancha.
+  - En duelo cada jugador revisa su propio tablero; si pierde porque el rival despejó antes, no hay revisión (no hubo error).
 
 ## PWA
 - `manifest.webmanifest` + service worker (`sw.js`, red primero y caché de respaldo) + iconos 192/512/maskable + capturas.

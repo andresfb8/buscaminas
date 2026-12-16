@@ -114,6 +114,33 @@
         </div>
         <div class="race-note" id="race-note" hidden></div>
       </section>
+
+      <!-- Panel de fin de partida: se queda abajo y deja ver el tablero (resultado + revisión) -->
+      <section class="end-dock" id="end-dock" hidden aria-live="polite">
+        <div class="end-pane" id="end-result">
+          <div class="end-head">
+            <span class="end-badge" id="end-badge" aria-hidden="true"></span>
+            <div class="end-text">
+              <strong id="end-title"></strong>
+              <span id="end-sub"></span>
+            </div>
+          </div>
+          <div class="end-compare" id="end-compare" hidden></div>
+          <p class="end-hint" id="end-hint" hidden></p>
+          <div class="end-actions" id="end-actions"></div>
+        </div>
+        <div class="end-pane" id="end-rev" hidden>
+          <div class="end-head">
+            <span class="end-badge rev" id="rev-badge" aria-hidden="true"></span>
+            <div class="end-text">
+              <strong id="rev-title">¿Qué falló?</strong>
+              <span id="rev-sub"></span>
+            </div>
+          </div>
+          <div class="rev-legend" id="rev-legend" hidden></div>
+          <div class="end-actions" id="rev-actions"></div>
+        </div>
+      </section>
     </main>
 
     <!-- ============ DUELO: LOBBY ============ -->
@@ -345,28 +372,7 @@
             <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
           </button>
         </div>
-        <p class="version">Buscaminas · v1.4</p>
-      </div>
-    </div>
-
-    <!-- ============ RESULTADO SOLO ============ -->
-    <div class="overlay" id="ov-result" hidden>
-      <div class="sheet sheet-result" role="dialog" aria-modal="true" aria-labelledby="res-title">
-        <button class="sheet-close" id="res-close" type="button" aria-label="Cerrar">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
-        </button>
-        <div class="res-badge" id="res-badge" aria-hidden="true"></div>
-        <span class="res-record" id="res-record" hidden>¡Nuevo récord!</span>
-        <h3 id="res-title">¡Campo despejado!</h3>
-        <p id="res-sub">Has despejado el campo de Principiante.</p>
-        <div class="res-stats">
-          <div><span>Tiempo</span><strong id="res-time">00:00</strong></div>
-          <div><span>Mejor</span><strong id="res-best">00:00</strong></div>
-        </div>
-        <div class="sheet-actions">
-          <button class="btn btn-primary btn-block" id="res-again" type="button">Jugar otra vez</button>
-          <button class="btn-ghost" id="res-view" type="button">Ver tablero</button>
-        </div>
+        <p class="version">Buscaminas · v1.5</p>
       </div>
     </div>
 
@@ -422,40 +428,7 @@
             <li>Toca un <b>número</b> con sus banderas puestas para despejar las casillas de alrededor.</li>
           </ul>
         </div>
-        <p class="version">Buscaminas · v1.4</p>
-      </div>
-    </div>
-
-    <!-- ============ RESULTADO RETO DIARIO ============ -->
-    <div class="overlay" id="ov-daily-result" hidden>
-      <div class="sheet sheet-result" role="dialog" aria-modal="true" aria-labelledby="daily-res-title">
-        <div class="res-badge" id="daily-res-badge" aria-hidden="true"></div>
-        <h3 id="daily-res-title">¡Reto diario superado!</h3>
-        <p id="daily-res-sub"></p>
-        <div class="res-stats">
-          <div><span>Tiempo</span><strong id="daily-res-time">00:00</strong></div>
-          <div><span id="daily-res-label2">Despejado</span><strong id="daily-res-pct">100%</strong></div>
-        </div>
-        <p class="dres-hint" id="daily-res-group" hidden></p>
-        <div class="sheet-actions">
-          <button class="btn btn-primary btn-block" id="daily-res-hub" type="button">Ver clasificación</button>
-          <button class="btn-ghost" id="daily-res-close" type="button">Cerrar</button>
-        </div>
-      </div>
-    </div>
-
-    <!-- ============ RESULTADO DUELO ============ -->
-    <div class="overlay" id="ov-duel-result" hidden>
-      <div class="sheet sheet-result sheet-duel" role="dialog" aria-modal="true" aria-labelledby="dres-title">
-        <div class="res-badge" id="dres-badge" aria-hidden="true"></div>
-        <h3 id="dres-title">¡Ganaste!</h3>
-        <p id="dres-sub"></p>
-        <div class="dres-rows" id="dres-rows"></div>
-        <p class="dres-hint" id="dres-hint" hidden></p>
-        <div class="sheet-actions">
-          <button class="btn btn-primary btn-block" id="dres-primary" type="button">Revancha</button>
-          <button class="btn-ghost" id="dres-leave" type="button">Salir</button>
-        </div>
+        <p class="version">Buscaminas · v1.5</p>
       </div>
     </div>
 

@@ -297,6 +297,46 @@ test('daily boards: same day → same board, valid, solvable and with a bounded 
   assert.deepStrictEqual(Array.from(s1.game.revealed), Array.from(s2.game.revealed));
 });
 
+test('analyzePosition: jugadas inmediatas deducibles desde la apertura e ignora banderas incorrectas', () => {
+  const board = E.createDailyBoard('2026-12-16');
+  const g = E.startBoard(board.level, board).game;
+  const n = g.rows * g.cols, totalSafe = n - g.mines;
+  const openingRev = g.revealed.slice();
+  const an = E.analyzePosition(g.rows, g.cols, g.mines, g.mine, g.adj, openingRev, new Uint8Array(n));
+  assert.ok(an.safe.length >= 1, 'debe haber al menos una casilla segura deducible en la apertura');
+  assert.ok(an.safe.length < totalSafe - g.revealedCount, 'solo las jugadas inmediatas, no todo el tablero');
+  for (const i of an.safe) { assert.strictEqual(g.mine[i], 0, 'safe no puede incluir una mina'); assert.strictEqual(g.revealed[i], 0); }
+  for (const i of an.mines) assert.strictEqual(g.mine[i], 1, 'mines solo incluye minas');
+  // una bandera mal puesta se ignora: las jugadas deducibles no cambian
+  const wrongIdx = an.safe[0];
+  const flagged = new Uint8Array(n); flagged[wrongIdx] = 1;
+  const an2 = E.analyzePosition(g.rows, g.cols, g.mines, g.mine, g.adj, openingRev, flagged);
+  assert.ok(an2.safe.includes(wrongIdx));
+  assert.strictEqual(an2.safe.length, an.safe.length);
+  // una bandera correcta en una mina deducible la marca como ya resuelta
+  if (an.mines.length > 0) {
+    const mineIdx = an.mines[0];
+    const flaggedOk = new Uint8Array(n); flaggedOk[mineIdx] = 1;
+    const an3 = E.analyzePosition(g.rows, g.cols, g.mines, g.mine, g.adj, openingRev, flaggedOk);
+    assert.ok(!an3.mines.includes(mineIdx));
+    assert.ok(an3.safe.length >= an.safe.length);
+  }
+  // 4x4 con minas en 0 y 15: destapar 5 (adj 1) y marcar bien la mina 0 ⇒ sus 7 vecinos ocultos son seguros
+  const g3 = customGame(4, 4, [0, 15]);
+  E.tapCell(g3, 5, false);
+  E.tapCell(g3, 0, true);
+  const an5 = E.analyzePosition(4, 4, 2, g3.mine, g3.adj, g3.revealed, g3.flagged);
+  assert.deepStrictEqual(an5.safe.slice().sort((x, y) => x - y), [1, 2, 4, 6, 8, 9, 10]);
+  assert.strictEqual(an5.solved, false);
+  // 3x3 con minas en 0 y 8, solo destapada la casilla 4 (un "2"): no hay jugadas deducibles
+  const g2 = customGame(3, 3, [0, 8]);
+  E.tapCell(g2, 4, false);
+  const an4 = E.analyzePosition(3, 3, 2, g2.mine, g2.adj, g2.revealed, g2.flagged);
+  assert.deepStrictEqual(an4.safe, []);
+  assert.deepStrictEqual(an4.mines, []);
+  assert.strictEqual(an4.solved, false);
+});
+
 console.log('\nBenchmark: no-guess generation');
 for (const key of E.LEVEL_ORDER) {
   const trials = (key === 'master') ? 40 : 60;

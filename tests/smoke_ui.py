@@ -67,11 +67,14 @@ with sync_playwright() as p:
     kbb = pg.locator(f'#board .cell[data-i="{keep}"]').bounding_box()
     pg.touchscreen.tap(kbb["x"] + kbb["width"]/2, kbb["y"] + kbb["height"]/2)
     time.sleep(1.4)
-    print("win: status", pg.evaluate("__bm.state.g.status"), "| overlay:", pg.evaluate("document.getElementById('ov-result').classList.contains('open')"), "| title:", pg.inner_text("#res-title"), "| record hidden:", pg.evaluate("document.getElementById('res-record').hidden"))
+    print("win: status", pg.evaluate("__bm.state.g.status"), "| dock:", pg.evaluate("!document.getElementById('end-dock').hidden"), "| title:", pg.inner_text("#end-title"), "| sub:", pg.inner_text("#end-sub"), "| actions:", pg.inner_text("#end-actions").replace("\n", " | "))
     print("stats master:", pg.evaluate("JSON.stringify(__bm.stats.master)"))
+    assert pg.evaluate("!document.getElementById('end-dock').hidden") and pg.inner_text("#end-title") == "¡Campo despejado!"
+    assert "Nuevo récord" in pg.inner_text("#end-sub")
+    assert pg.evaluate("document.querySelectorAll('.cell.revealed').length") > 100 and pg.evaluate("document.getElementById('ov-result') === null")
     shot(pg, "q09_master_win.png")
-    pg.locator("#res-again").click(); time.sleep(0.8)
-    print("after again: status", pg.evaluate("__bm.state.g.status"), "revealed", pg.evaluate("__bm.state.g.revealedCount"))
+    pg.locator("#end-primary").click(); time.sleep(0.8)
+    print("after again: status", pg.evaluate("__bm.state.g.status"), "revealed", pg.evaluate("__bm.state.g.revealedCount"), "| dock hidden:", pg.evaluate("document.getElementById('end-dock').hidden"))
 
     # loss on beginner
     pick_level(pg, "beginner")
@@ -79,8 +82,21 @@ with sync_playwright() as p:
     mine = pg.evaluate("""() => { const g = __bm.state.g; for (let i=0;i<g.revealed.length;i++) if (g.mine[i] && !g.flagged[i]) return i; return -1; }""")
     mbb = pg.locator(f'#board .cell[data-i="{mine}"]').bounding_box(); pg.touchscreen.tap(mbb["x"]+mbb["width"]/2, mbb["y"]+mbb["height"]/2)
     time.sleep(0.55); shot(pg, "q10_beginner_boom_anim.png"); time.sleep(1.2)
-    print("loss: status", pg.evaluate("__bm.state.g.status"), "| overlay:", pg.evaluate("document.getElementById('ov-result').classList.contains('open')"), "| title:", pg.inner_text("#res-title"))
-    pg.locator("#res-view").click(); time.sleep(0.5)
+    print("loss: status", pg.evaluate("__bm.state.g.status"), "| dock:", pg.evaluate("!document.getElementById('end-dock').hidden"), "| title:", pg.inner_text("#end-title"), "| sub:", pg.inner_text("#end-sub"), "| actions:", pg.inner_text("#end-actions").replace("\n", " | "))
+    assert pg.evaluate("!document.getElementById('end-dock').hidden") and pg.inner_text("#end-title") == "¡BOOM!"
+    assert pg.evaluate("document.querySelectorAll('.cell.exploded').length === 1 && document.getElementById('end-dock').getBoundingClientRect().top > document.getElementById('board').getBoundingClientRect().bottom"), "el panel no debe tapar el tablero"
+    shot(pg, "q10b_beginner_loss_dock.png")
+    # revisión: ¿qué falló y qué se podía deducir?
+    pg.locator("#end-primary").click(); time.sleep(0.7)
+    hints = pg.evaluate("({fatal: document.querySelectorAll('.cell.rev-fatal').length, safe: document.querySelectorAll('.cell.rev-safe').length, mines: document.querySelectorAll('.cell.rev-mine').length})")
+    print("review:", pg.inner_text("#rev-sub"), "| pistas:", hints, "| leyenda:", pg.inner_text("#rev-legend").replace("\n", " | "), "| acciones:", pg.inner_text("#rev-actions").replace("\n", " | "))
+    assert pg.evaluate("!document.getElementById('end-rev').hidden && document.getElementById('end-result').hidden")
+    assert hints["fatal"] == 1 and hints["safe"] >= 1 and hints["mines"] >= 1
+    assert "seguras" in pg.inner_text("#rev-sub")
+    shot(pg, "q10c_beginner_review.png")
+    pg.locator("#rev-back").click(); time.sleep(0.5)
+    print("back to final:", pg.evaluate("!document.getElementById('end-result').hidden && document.getElementById('end-rev').hidden"), "| exploded:", pg.locator(".cell.exploded").count(), "| mines shown:", pg.locator(".cell.mine-shown").count())
+    assert pg.locator(".cell.exploded").count() == 1 and pg.locator(".cell.mine-shown").count() >= 1
     pg.evaluate("localStorage.removeItem('bm.coach.v1')"); shot(pg, "q11_beginner_lost_board.png")
 
     # stats via menu

@@ -1,4 +1,4 @@
-BUSCAMINAS — cómo jugar (v1.4 · PWA online)
+BUSCAMINAS — cómo jugar (v1.5 · PWA online)
 ===========================================
 
 URL DE LA PWA (para cualquier móvil o PC, con internet):
@@ -37,6 +37,30 @@ NIVELES (escalera suave: 10 -> 40 -> 62 -> 86 -> 110 minas)
 Toca para descubrir (la primera casilla siempre abre zona segura).
 Toca un número con sus banderas puestas para despejar alrededor.
 "Sin adivinar" (en Ajustes) genera tableros que se resuelven solo con lógica.
+
+AL TERMINAR UNA PARTIDA: RESULTADO SIN TAPAR EL TABLERO + "¿QUÉ FALLÓ?"
+------------------------------------------------------------------------
+- Ya no aparece una ventana que tape el campo: el resultado sale en un
+  panel abajo (solo, reto diario y duelo) y el tablero final queda a la
+  vista (mina que pisaste, minas que quedaban, banderas incorrectas).
+- En el duelo el panel muestra además la comparación de los dos (tiempo o
+  % despejado), la revancha y "Salir". En el reto diario, tu puesto del
+  grupo y el acceso a la clasificación.
+- Si pierdes (solo, reto diario o duelo), pulsa "¿Qué falló?":
+  * El tablero retrocede a la posición JUSTO ANTES de tu fallo.
+  * En rojo: la casilla donde pisaste la mina.
+  * En verde (punto): casillas que ya eran 100 % seguras con lo que sabías
+    (podías haber tocado ahí).
+  * Con bandera y aro azul: minas que ya se podían deducir (podías haberlas
+    marcado).
+  * Bandera con X roja: banderas mal puestas (el análisis las ignora).
+  * El texto resume cuántas jugadas seguras y minas deducibles había. Si no
+    había ninguna, lo dice: en esa posición tocaba arriesgar.
+  * "Ver tablero final" vuelve a la vista de después de perder; desde la
+    propia revisión también puedes pedir revancha / jugar otra vez.
+- En el duelo cada uno ve SU tablero (tus fallos, no los del rival). Si
+  pierdes porque el rival despejó antes el campo, no hay "¿Qué falló?"
+  (no hubo error): puedes pedir revancha directamente.
 
 RETO DIARIO (el mismo campo para todos, cada uno cuando quiera)
 ---------------------------------------------------------------
@@ -92,7 +116,7 @@ SERVIDOR LOCAL EN ESTE PC (opcional, para abrir el juego en casa)
 La tarea programada "Buscaminas Server" sigue disponible:
   - En este PC:   http://localhost:8080   (acceso directo "Buscaminas" del Escritorio)
   - En el móvil:  http://192.168.1.4:8080  (misma Wi-Fi)
-  - El servidor local sirve la misma app v1.4 (duelo y reto diario también van por internet).
+  - El servidor local sirve la misma app v1.5 (duelo y reto diario también van por internet).
   - Si no responde: doble clic en iniciar_servidor.bat (o Programador de tareas
     -> "Buscaminas Server" -> Ejecutar). Registro: server.log
 

@@ -21,6 +21,8 @@ Una vez cargada, la modalidad individual funciona sin conexión.
 - **Reto diario:** cada día (hora de Madrid) hay un campo Intermedio determinista, igual para todos y sin adivinar. Un intento puntuable al día; el reloj arranca con tu primera jugada y se puede pausar y continuar.
 - **Grupo de amigos (asíncrono):** crea un grupo con código de 4 letras, QR y enlace; cada amigo juega cuando puede y su tiempo aparece en directo en la clasificación de hoy. Estadísticas de los últimos 30 días: días jugados, victorias, mejor tiempo, media y racha.
 - **Duelo 1v1 online:** sala con código, QR y enlace; mismo campo, cuenta atrás sincronizada, progreso en directo y revancha.
+- **Fin de partida sin tapar el tablero:** el resultado sale en un panel inferior y deja ver el campo completo (también en duelo, con la comparación de tiempos).
+- **Revisión «¿Qué falló?»:** al perder, muestra la posición anterior al fallo con la mina que pisaste, las casillas que ya eran 100 % seguras y las minas que se podían deducir (o avisa si tocaba arriesgar).
 
 ## Estructura
 

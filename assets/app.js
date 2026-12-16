@@ -197,7 +197,7 @@
      ============================================================ */
   const state = {
     g: null, cellEls: [], level: E.LEVELS[prefs.level] ? prefs.level : 'beginner',
-    mode: 'solo', race: null,
+    mode: 'solo', race: null, review: null,
     soloBase: 0, soloStart: null,
     resultToken: 0, layoutKey: null, faceMood: 'calm', resizeQueued: false,
   };
@@ -354,6 +354,7 @@
 
   function buildBoard() {
     const g = state.g; if (!g) return;
+    resetEndDock();
     const board = $('#board');
     board.innerHTML = '';
     board.className = 'board';
@@ -435,6 +436,7 @@
     const exitLabel = mode === 'daily' ? 'Volver al reto diario' : 'Salir del duelo';
     exitBtn.title = exitLabel; exitBtn.setAttribute('aria-label', exitLabel);
     const fb = $('#face-btn'); if (fb) fb.disabled = (mode === 'duel-race' || mode === 'daily');
+    if (mode === 'duel-lobby' || mode === 'duel-wait' || mode === 'daily-hub') resetEndDock();
     if (inGame) queueLayout();
   }
 
@@ -498,24 +500,32 @@
     if (btn) btn.textContent = 'Borrar estadísticas';
   }
 
-  function showSoloResult(info) {
+  function showSoloEnd(info) {
     const g = state.g; if (!g) return;
     const lv = E.LEVELS[g.level];
-    const badge = $('#res-badge'), title = $('#res-title'), sub = $('#res-sub');
+    const badge = $('#end-badge'), title = $('#end-title'), sub = $('#end-sub');
+    badge.className = 'end-badge ' + (info.won ? 'win' : 'lose');
+    badge.innerHTML = info.won ? endIcons.trophy : endIcons.mine;
     if (info.won) {
-      badge.className = 'res-badge win'; badge.innerHTML = ICON.trophy;
       title.textContent = '¡Campo despejado!';
-      sub.textContent = 'Has despejado el campo de ' + lv.name + ' en ' + fmtTime(info.elapsed) + '.';
-      $('#res-record').hidden = !info.record;
+      sub.textContent = lv.name + ' · ' + fmtTime(info.elapsed) +
+        (info.record ? ' · ¡Nuevo récord!' : (info.best == null ? '' : ' · Mejor: ' + fmtTime(info.best)));
     } else {
-      badge.className = 'res-badge lose'; badge.innerHTML = ICON.mineBig;
       title.textContent = '¡BOOM!';
-      sub.textContent = 'Una mina te ha parado en ' + lv.name + '. Respira y vuelve a intentarlo.';
-      $('#res-record').hidden = true;
+      sub.textContent = 'Una mina te paró en ' + lv.name + ' (' + fmtTime(info.elapsed) + ').';
     }
-    $('#res-time').textContent = fmtTime(info.elapsed);
-    $('#res-best').textContent = info.best == null ? '—' : fmtTime(info.best);
-    openOverlay('ov-result');
+    setEndCompare(null);
+    setEndHint(null);
+    let actions = '';
+    if (!info.won && state.review) actions += '<button type="button" id="end-primary" class="btn btn-primary" data-act="review">¿Qué falló?</button>';
+    const againId = (!info.won && state.review) ? 'end-secondary' : 'end-primary';
+    const againCls = (!info.won && state.review) ? 'btn btn-secondary' : 'btn btn-primary';
+    actions += '<button type="button" id="' + againId + '" class="' + againCls + '" data-act="again">Jugar otra vez</button>';
+    actions += '<button type="button" id="end-ghost" class="btn-ghost end-ghost" data-act="menu">Menú</button>';
+    $('#end-actions').innerHTML = actions;
+    showEndPane('result');
+    openEndDock();
+    queueLayout();
   }
 
   /* ============================================================
@@ -525,7 +535,6 @@
     level = level || state.level;
     if (!E.LEVELS[level]) level = 'beginner';
     state.resultToken++;
-    closeOverlay('ov-result', true);
     state.level = level; prefs.level = level; savePrefs();
     state.race = null;
     const g = E.createGame(level, { noGuess: prefs.noGuess });
@@ -542,7 +551,6 @@
   function loadSoloLevel(level) {
     if (!E.LEVELS[level]) level = 'beginner';
     state.resultToken++;
-    closeOverlay('ov-result', true);
     state.level = level; prefs.level = level; savePrefs();
     state.race = null;
     const saved = savedGames[level];
@@ -663,30 +671,35 @@
     delete savedGames[g.level]; saveGames();
     Sound.win(); buzz([18, 40, 18, 40, 70]); confetti(44);
     const token = ++state.resultToken;
-    setTimeout(() => { if (state.resultToken === token && state.g === g) showSoloResult({ won: true, record: record, elapsed: elapsed, best: st.best }); }, 520);
+    setTimeout(() => { if (state.resultToken === token && state.g === g) showSoloEnd({ won: true, record: record, elapsed: elapsed, best: st.best }); }, 520);
   }
 
-  function handleLoss(res) {
-    const g = state.g;
-    const isDuel = state.mode === 'duel-race' && !!state.race;
-    const ex = state.cellEls[res.exploded];
+  // Pinta el tablero final tras perder: mina explosionada, minas restantes y banderas incorrectas.
+  function paintLossBoard(g, loss) {
+    const ex = state.cellEls[loss.exploded];
     if (ex) { ex.className = 'cell exploded'; ex.innerHTML = ICON.mine; ex.style.removeProperty('--d'); ex.setAttribute('aria-label', 'Mina'); }
-    const totalMines = res.mines.length;
+    const totalMines = loss.mines.length;
     const step = totalMines > 60 ? 10 : 38;
-    res.mines.forEach((idx, k) => {
+    loss.mines.forEach((idx, k) => {
       const el = state.cellEls[idx]; if (!el) return;
       el.className = 'cell mine-shown';
       el.innerHTML = ICON.mine;
       el.style.setProperty('--d', (60 + Math.min(k, 1400 / step) * step) + 'ms');
       el.setAttribute('aria-label', 'Mina');
     });
-    res.wrongFlags.forEach((idx, k) => {
+    loss.wrongFlags.forEach((idx, k) => {
       const el = state.cellEls[idx]; if (!el) return;
       el.className = 'cell wrong-flag';
       el.innerHTML = ICON.wrongFlag;
       el.style.setProperty('--d', (80 + Math.min(k, 12) * 40) + 'ms');
       el.setAttribute('aria-label', 'Bandera incorrecta');
     });
+  }
+
+  function handleLoss(res) {
+    const g = state.g;
+    const isDuel = state.mode === 'duel-race' && !!state.race;
+    paintLossBoard(g, res);
     const board = $('#board');
     board.classList.remove('shake'); void board.offsetWidth; board.classList.add('shake');
     hideCoach(true);
@@ -705,7 +718,7 @@
     delete savedGames[g.level]; saveGames();
     Sound.lose(); buzz([45, 50, 95]);
     const token = ++state.resultToken;
-    setTimeout(() => { if (state.resultToken === token && state.g === g) showSoloResult({ won: false, elapsed: elapsed, best: st.best }); }, 1250);
+    setTimeout(() => { if (state.resultToken === token && state.g === g) showSoloEnd({ won: false, elapsed: elapsed, best: st.best }); }, 1250);
   }
 
   function canInteract() {
@@ -723,7 +736,10 @@
     if (idx < 0 || idx >= g.rows * g.cols) return;
     const wasReady = g.status === 'ready';
     Sound.unlock();
+    // instantánea de la posición ANTES de la jugada (para poder revisar el fallo si se pierde)
+    const snap = { revealed: g.revealed.slice(), flagged: g.flagged.slice() };
     const res = E.tapCell(g, idx, !!prefs.flagMode);
+    if (res && res.kind === 'lost') captureReview(g, snap, res);
     handleResult(res, { wasReady: wasReady });
   }
 
@@ -846,33 +862,36 @@
   const cloud = { client: null, connecting: null, queue: [], handlers: new Map(), wild: new Set(), broker: null, brokerAt: 0 };
 
   // Conecta a un broker concreto; con test=true comprueba que los mensajes retenidos funcionan de verdad.
+  // Tiempos separados: conexión (hasta 9,5 s si el broker tarda) y autodiagnóstico (3,5 s tras conectar).
   function cloudTryBroker(url, test) {
     return new Promise((resolve, reject) => {
       const m = window.mqtt;
-      let client = null, settled = false, probeTimer = null, onProbe = null;
+      let client = null, settled = false, connTimer = null, probeTimer = null, onProbe = null;
       const probeTopicName = 'buscaminas/v1/t/' + randId();
       const finish = (err) => {
         if (settled) return; settled = true;
-        clearTimeout(connTimer); if (probeTimer) clearTimeout(probeTimer);
+        if (connTimer) clearTimeout(connTimer);
+        if (probeTimer) clearTimeout(probeTimer);
         if (onProbe && client) { try { client.removeListener('message', onProbe); } catch (e) {} }
         if (err) { try { if (client) client.end(true); } catch (e) {} reject(err); }
         else resolve(client);
       };
-      const connTimer = setTimeout(() => finish(netErr()), 6000);
+      connTimer = setTimeout(() => finish(netErr()), 9500);
       try {
         client = m.connect(url, {
           clientId: 'bm_' + randId().slice(0, 18),
-          clean: true, protocolVersion: 5, keepalive: 25, reconnectPeriod: 1400, connectTimeout: 5200, resubscribe: false,
+          clean: true, protocolVersion: 5, keepalive: 25, reconnectPeriod: 1400, connectTimeout: 8500, resubscribe: false,
         });
       } catch (e) { finish(netErr()); return; }
       client.on('error', () => { if (!settled) finish(netErr()); });
       client.on('connect', () => {
         if (settled) return;
+        if (connTimer) { clearTimeout(connTimer); connTimer = null; }
         if (!test) { finish(); return; }
         // Autodiagnóstico: publica un retenido efímero y comprueba que el broker lo entrega al suscribirse.
         onProbe = (topic) => { if (topic === probeTopicName) finish(); };
         client.on('message', onProbe);
-        probeTimer = setTimeout(() => finish(netErr()), 2400);
+        probeTimer = setTimeout(() => finish(netErr()), 3500);
         try {
           client.publish(probeTopicName, 'ok', { qos: 1, retain: true, properties: { messageExpiryInterval: 60 } });
           client.subscribe(probeTopicName, { qos: 1 });
@@ -1561,7 +1580,7 @@
     if (room.status === 'finished') {
       if (!(duel.race && duel.race.round === room.round)) ensureFinishedRaceView(room);
       else syncRaceFromRoom(room);
-      showDuelResult(room);
+      renderDuelDock(room);
     }
   }
 
@@ -1764,15 +1783,21 @@
     }, 1700);
   }
 
-  function showDuelResult(room) {
-    duel.overlayOpen = true;
+  // Fin del duelo: panel inferior (no tapa el tablero) con comparación, revancha y revisión.
+  function renderDuelDock(room) {
+    if (!room || room.status !== 'finished' || room.code !== duel.code) return;
+    const strip = $('#duel-strip'); if (strip) strip.hidden = true;   // el panel de resultado ocupa su lugar
     const me = duel.role, rival = otherRole(me);
     const nameOf = (role) => role === 'host' ? room.host.name : (room.guest ? room.guest.name : 'Rival');
     const iWon = room.winner === me;
-    const badge = $('#dres-badge');
-    badge.className = 'res-badge ' + (iWon ? 'win' : 'lose');
-    badge.innerHTML = iWon ? ICON.trophy : ICON.mineBig;
-    const title = $('#dres-title'), sub = $('#dres-sub');
+    const pMe = room.progress[me] || {}, pRv = room.progress[rival] || {};
+    const sig = [duel.role, room.round, iWon ? 1 : 0, room.reason, room.rematchRequest ? 1 : 0,
+      pMe.result, pMe.time, pMe.pct, pRv.result, pRv.time, pRv.pct, state.review ? 1 : 0, endUi.view].join('|');
+    if (endUi.open && sig === endUi.sig) return;
+    endUi.sig = sig;
+    const badge = $('#end-badge'), title = $('#end-title'), sub = $('#end-sub');
+    badge.className = 'end-badge ' + (iWon ? 'win' : 'lose');
+    badge.innerHTML = iWon ? endIcons.trophy : endIcons.mine;
     if (iWon) {
       title.textContent = '¡Ganaste!';
       sub.textContent = room.reason === 'mine'
@@ -1781,72 +1806,76 @@
     } else {
       title.textContent = '¡Ganó ' + nameOf(rival) + '!';
       sub.textContent = room.reason === 'mine'
-        ? 'Una mina te ha frenado. La próxima es tuya.'
-        : nameOf(rival) + ' ha despejado el campo antes. Pide la revancha.';
+        ? 'Una mina te ha frenado. Mira dónde falló.'
+        : nameOf(rival) + ' ha despejado el campo antes.';
     }
-    const rowsEl = $('#dres-rows');
-    rowsEl.innerHTML = '';
+    // comparación compacta de los dos jugadores
     const baseFloor = (duel.race && duel.race.round === room.round) ? duel.race.baseCount : 0;
-    [[me, room.progress[me] || {}, iWon], [rival, room.progress[rival] || {}, !iWon]].forEach(([role, pr, isWin]) => {
+    setEndCompare([[me, pMe, iWon], [rival, pRv, !iWon]].map(([role, pr, isWin]) => {
       const pct = pctOf(Math.max(baseFloor, pr.revealed || 0), room.totalSafe);
-      const row = document.createElement('div');
-      row.className = 'dres-row role-' + role + (isWin ? ' is-winner' : '');
       const meta = pr.result === 'won'
         ? '<b>' + fmtTime(pr.time || 0) + '</b><span>campo despejado</span>'
         : pr.result === 'lost'
           ? '<b>' + pct + '%</b><span>pisó una mina</span>'
           : '<b>' + pct + '%</b><span>despejado</span>';
-      row.innerHTML = '<i class="dot ' + (role === 'host' ? 'dot-host' : 'dot-guest') + '"></i>' +
-        '<div class="dres-who"><strong></strong><span>' + (role === me ? 'Tú' : 'Rival') + '</span></div>' +
-        '<div class="dres-meta">' + meta + '</div>';
-      row.querySelector('strong').textContent = nameOf(role);
-      rowsEl.appendChild(row);
-    });
-    const primary = $('#dres-primary'), hint = $('#dres-hint');
-    hint.hidden = true; primary.disabled = false; primary.dataset.action = ''; primary.dataset.html = '';
+      return '<div class="dres-row role-' + role + (isWin ? ' is-winner' : '') + '">' +
+        '<i class="dot ' + (role === 'host' ? 'dot-host' : 'dot-guest') + '"></i>' +
+        '<div class="dres-who"><strong>' + escapeHtml(nameOf(role)) + '</strong><span>' + (role === me ? 'Tú' : 'Rival') + '</span></div>' +
+        '<div class="dres-meta">' + meta + '</div></div>';
+    }).join(''));
+    // pista de revancha
+    let hint = '';
+    if (duel.role === 'host') { if (room.rematchRequest) hint = 'A ' + nameOf('guest') + ' le apetece la revancha.'; }
+    else if (room.rematchRequest) hint = 'Esperando a que ' + nameOf('host') + ' inicie la revancha…';
+    setEndHint(hint);
+    // acciones
+    let actions = '';
     if (duel.role === 'host') {
-      primary.innerHTML = 'Revancha';
-      primary.dataset.action = 'rematch';
-      if (room.rematchRequest) {
-        hint.textContent = 'A ' + nameOf('guest') + ' le apetece la revancha. Pulsa para empezar.';
-        hint.hidden = false;
-      }
+      actions += '<button type="button" id="end-primary" class="btn btn-primary" data-act="rematch">Revancha</button>';
     } else if (room.rematchRequest) {
-      primary.textContent = 'Revancha pedida';
-      primary.disabled = true;
-      hint.textContent = 'Esperando a que ' + nameOf('host') + ' inicie la revancha…';
-      hint.hidden = false;
+      actions += '<button type="button" id="end-primary" class="btn btn-primary" data-act="request" disabled>Revancha pedida</button>';
     } else {
-      primary.textContent = 'Pedir revancha';
-      primary.dataset.action = 'request';
+      actions += '<button type="button" id="end-primary" class="btn btn-primary" data-act="request">Pedir revancha</button>';
     }
-    openOverlay('ov-duel-result');
+    if (!iWon && state.review) actions += '<button type="button" id="end-secondary" class="btn btn-secondary" data-act="review">¿Qué falló?</button>';
+    actions += '<button type="button" id="end-ghost" class="btn-ghost end-ghost" data-act="leave">Salir</button>';
+    $('#end-actions').innerHTML = actions;
+    if (endUi.view === 'review' && endUi.open) { renderReviewPane(); return; }
+    showEndPane('result');
+    openEndDock();
+    queueLayout();
   }
 
   function requestRematch() {
-    const btn = $('#dres-primary'); if (btn.disabled) return;
     if (duel.role !== 'guest' || !duel.code) return;
-    btn.disabled = true; btn.textContent = 'Revancha pedida';
+    const btn = $('#end-primary'); if (btn && btn.disabled) return;
     const hostName = duel.room && duel.room.host ? duel.room.host.name : 'tu rival';
-    const hint = $('#dres-hint'); if (hint) { hint.textContent = 'Esperando a que ' + hostName + ' inicie la revancha…'; hint.hidden = false; }
+    if (btn) { btn.disabled = true; btn.textContent = 'Revancha pedida'; }
+    const rvBtn = $('#rev-secondary'); if (rvBtn && rvBtn.dataset.act === 'request') { rvBtn.disabled = true; rvBtn.textContent = 'Revancha pedida'; }
+    setEndHint('Esperando a que ' + hostName + ' inicie la revancha…');
     cloudPublish(evTopic(duel.code), { type: 'rematch-request', from: 'guest', pid: duel.playerId }, { qos: 1 });
   }
   function hostRematch() {
-    const btn = $('#dres-primary'); if (btn.disabled || !duel.room) return;
+    if (duel.role !== 'host' || !duel.room) return;
+    const btn = $('#end-primary'); if (btn && btn.disabled) return;
+    const rvBtn = $('#rev-secondary'); if (rvBtn && rvBtn.disabled) return;
     const room = duel.hostRoom;
-    if (duel.role !== 'host' || !room) return;
+    if (!room) return;
     if (!room.guest) { toast('Tu rival ya no está en la sala.'); return; }
-    btn.disabled = true;
+    if (btn) btn.disabled = true;
+    if (rvBtn) rvBtn.disabled = true;
     try {
       const board = E.createRaceBoard(room.level, { noGuess: prefs.noGuess });
       room.board = board; room.round++; resetRound(room);
       room.status = 'countdown'; room.startAt = Date.now() + 3800;
       bumpHost();
       duel.race = null; state.race = null;
+      resetEndDock();
       hostCommit();
     } catch (e) {
       toast('No se pudo iniciar la revancha.');
-      btn.disabled = false;
+      if (btn) btn.disabled = false;
+      if (rvBtn) rvBtn.disabled = false;
     }
   }
 
@@ -2037,7 +2066,6 @@
       saveDailyStore();
     }
     state.resultToken++;
-    closeOverlay('ov-daily-result', true);
     state.race = null;
     state.g = g;
     state.soloBase = resumed ? (g.elapsed | 0) : 0;
@@ -2078,7 +2106,7 @@
     else { Sound.lose(); buzz([45, 50, 95]); }
     state.resultToken++;
     const token = state.resultToken;
-    setTimeout(() => { if (state.resultToken === token && state.g === g) showDailyResult(res); }, won ? 560 : 1200);
+    setTimeout(() => { if (state.resultToken === token && state.g === g) showDailyEnd(res); }, won ? 560 : 1200);
   }
 
   function personalDailyStats() {
@@ -2141,7 +2169,7 @@
     setTimeout(() => {
       daily.renderQueued = false;
       if (state.mode === 'daily-hub') renderDailyHub();
-      else if (state.mode === 'daily' && daily.lastResult && !document.getElementById('ov-daily-result').hidden) {
+      else if (state.mode === 'daily' && daily.lastResult && endUi.open && endUi.view === 'result') {
         updateDailyResultGroupHint(daily.lastResult);
       }
     }, 90);
@@ -2586,7 +2614,6 @@
 
   function returnToDailyHub() {
     state.resultToken++;
-    closeOverlay('ov-daily-result', true);
     daily.day = dailyDayKey();
     setAppMode('daily-hub');
     renderDailyHub();
@@ -2611,10 +2638,9 @@
     }
   }
 
-  // ---------- resultado del reto diario ----------
+  // ---------- resultado del reto diario (panel inferior, sin tapar el tablero) ----------
   function updateDailyResultGroupHint(res) {
-    const groupEl = $('#daily-res-group'); if (!groupEl) return;
-    if (!daily.group) { groupEl.hidden = true; return; }
+    if (!daily.group) { setEndHint(null); return; }
     const pid = daily.group.pid;
     const played = dailyLeaderboard(res.day).filter((r) => r.result);
     const pos = played.findIndex((r) => r.pid === pid) + 1;
@@ -2626,24 +2652,228 @@
     else msg = 'Resultado guardado en tu grupo.';
     if (!daily.connected) msg += ' Sin conexión: se enviará al reconectar.';
     else if (n <= 1) msg += ' A ver quién lo hace antes que tú.';
-    groupEl.textContent = msg; groupEl.hidden = false;
+    setEndHint(msg);
   }
-  function showDailyResult(res) {
+  function showDailyEnd(res) {
     const won = !!res.won;
-    const badge = $('#daily-res-badge');
-    badge.className = 'res-badge ' + (won ? 'win' : 'lose');
-    badge.innerHTML = won ? ICON.trophy : ICON.mineBig;
-    $('#daily-res-title').textContent = won ? '¡Reto diario superado!' : '¡BOOM!';
-    const lv = E.LEVELS[E.DAILY_LEVEL];
-    $('#daily-res-sub').textContent = won
-      ? 'Has despejado el campo de ' + lv.name + ' de hoy en ' + fmtTime(res.time) + '.'
-      : 'Una mina te ha parado en el reto de hoy (' + lv.name + '). Has despejado el ' + res.pct + '% del campo.';
-    $('#daily-res-time').textContent = fmtTime(res.time);
-    $('#daily-res-label2').textContent = won ? 'Despejado' : 'Progreso';
-    $('#daily-res-pct').textContent = (won ? 100 : res.pct) + '%';
-    $('#daily-res-hub').textContent = daily.group ? 'Ver clasificación' : 'Volver al reto diario';
+    const badge = $('#end-badge'), title = $('#end-title'), sub = $('#end-sub');
+    badge.className = 'end-badge ' + (won ? 'win' : 'lose');
+    badge.innerHTML = won ? endIcons.trophy : endIcons.mine;
+    title.textContent = won ? '¡Reto diario superado!' : '¡BOOM!';
+    sub.textContent = won
+      ? 'Intermedio · ' + fmtTime(res.time) + ' · campo despejado.'
+      : 'Reto de hoy: ' + res.pct + '% despejado en ' + fmtTime(res.time) + '.';
+    setEndCompare(null);
     updateDailyResultGroupHint(res);
-    openOverlay('ov-daily-result');
+    const canReview = !won && !!state.review;
+    let actions = '';
+    if (canReview) actions += '<button type="button" id="end-primary" class="btn btn-primary" data-act="review">¿Qué falló?</button>';
+    actions += '<button type="button" id="' + (canReview ? 'end-secondary' : 'end-primary') + '" class="btn ' + (canReview ? 'btn-secondary' : 'btn-primary') + '" data-act="hub">Ver clasificación</button>';
+    $('#end-actions').innerHTML = actions;
+    showEndPane('result');
+    openEndDock();
+    queueLayout();
+  }
+
+  /* ============================================================
+     FIN DE PARTIDA: panel inferior (deja ver el tablero) + revisión
+     ============================================================ */
+  const endUi = { open: false, view: 'result', sig: '' };
+  const endIcons = {
+    trophy: ICON.trophy,
+    mine: ICON.mineBig,
+    search: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="6.4"/><path d="M15.8 15.8L21 21"/><path d="M11 8.3v3.3"/><circle cx="11" cy="14.4" r=".8" fill="currentColor" stroke="none"/></svg>',
+  };
+
+  function resetEndDock() {
+    endUi.open = false; endUi.view = 'result'; endUi.sig = '';
+    state.review = null;
+    const d = $('#end-dock'); if (d) d.hidden = true;
+  }
+  function openEndDock() {
+    endUi.open = true;
+    const d = $('#end-dock'); if (d) d.hidden = false;
+    showEndPane(endUi.view);
+  }
+  function showEndPane(view) {
+    endUi.view = view;
+    const res = $('#end-result'), rev = $('#end-rev');
+    if (res) res.hidden = view !== 'result';
+    if (rev) rev.hidden = view !== 'review';
+  }
+  function setEndCompare(html) {
+    const el = $('#end-compare'); if (!el) return;
+    if (!html) { el.hidden = true; el.innerHTML = ''; return; }
+    el.innerHTML = html; el.hidden = false;
+  }
+  function setEndHint(text) {
+    const el = $('#end-hint'); if (!el) return;
+    if (!text) { el.hidden = true; el.textContent = ''; return; }
+    el.textContent = text; el.hidden = false;
+  }
+
+  function leaveDuelFromDock() {
+    Sound.click();
+    leaveRoom().then(() => showDuelLobby());
+  }
+
+  function onEndDockClick(e) {
+    const btn = e.target && e.target.closest ? e.target.closest('button[data-act]') : null;
+    if (!btn || btn.disabled) return;
+    const act = btn.dataset.act;
+    Sound.unlock();
+    if (act === 'review') enterReview();
+    else if (act === 'back') leaveReview();
+    else if (act === 'again') { Sound.click(); newSoloGame(state.level); }
+    else if (act === 'menu') { openMenu(); }
+    else if (act === 'hub') { Sound.click(); returnToDailyHub(); }
+    else if (act === 'rematch') hostRematch();
+    else if (act === 'request') requestRematch();
+    else if (act === 'leave') leaveDuelFromDock();
+  }
+
+  /* ---------- revisión: ¿qué falló y qué se podía haber hecho? ---------- */
+  // Guarda la posición anterior al fallo y calcula qué casillas eran deducibles como seguras / minas.
+  function captureReview(g, snap, res) {
+    try {
+      const analysis = E.analyzePosition(g.rows, g.cols, g.mines, g.mine, g.adj, snap.revealed, snap.flagged);
+      state.review = {
+        rows: g.rows, cols: g.cols, mines: g.mines, level: g.level,
+        mine: g.mine.slice(), adj: g.adj.slice(),
+        revealed: snap.revealed, flagged: snap.flagged,
+        fatal: res.exploded,
+        wrongFlags: (res.wrongFlags || []).slice(),
+        finalMines: (res.mines || []).slice(),
+        finalWrong: (res.wrongFlags || []).slice(),
+        analysis: analysis,
+      };
+    } catch (e) { state.review = null; }
+  }
+
+  function enterReview() {
+    const rv = state.review;
+    if (!rv || !endUi.open) return;
+    showEndPane('review');
+    renderReviewPane();
+    paintReviewBoard(rv);
+    Sound.click();
+    queueLayout();
+  }
+
+  function leaveReview() {
+    const rv = state.review, g = state.g;
+    if (endUi.view !== 'review') return;
+    if (rv && g && g.status === 'lost') {
+      paintLossBoard(g, { exploded: rv.fatal, mines: rv.finalMines, wrongFlags: rv.finalWrong });
+      restoreFace();
+    }
+    showEndPane('result');
+    Sound.click();
+    queueLayout();
+    if (state.mode === 'duel-race' && duel.room) renderDuelDock(duel.room);
+  }
+
+  function reviewSummary(rv) {
+    const an = rv.analysis || { safe: [], mines: [], solved: false };
+    const safeN = an.safe.length, mineN = an.mines.length, wrongN = rv.wrongFlags.length;
+    let txt;
+    if (safeN > 0) {
+      txt = 'Con lo que ya sabías, ' + safeN + (safeN === 1 ? ' casilla era 100 % segura' : ' casillas eran 100 % seguras') +
+        (mineN > 0 ? ' y ' + mineN + (mineN === 1 ? ' mina se podía deducir' : ' minas se podían deducir') : '') + '.';
+      if (!an.solved) txt += ' Con eso se podía seguir deduciendo.';
+    } else if (mineN > 0) {
+      txt = 'Con lo que ya sabías se podía' + (mineN === 1 ? '' : 'n') + ' deducir ' + mineN + (mineN === 1 ? ' mina' : ' minas') + ', pero ninguna casilla segura: después tocaba arriesgar.';
+    } else {
+      txt = 'No había ninguna jugada segura deducible: en esa posición tocaba arriesgar.';
+    }
+    if (wrongN > 0) txt += ' Además, tenías ' + wrongN + (wrongN === 1 ? ' bandera mal puesta.' : ' banderas mal puestas.');
+    return txt;
+  }
+
+  function renderReviewPane() {
+    const rv = state.review; if (!rv) return;
+    const an = rv.analysis || { safe: [], mines: [] };
+    const safeN = an.safe.length, mineN = an.mines.length, wrongN = rv.wrongFlags.length;
+    const badge = $('#rev-badge'); if (badge) badge.innerHTML = endIcons.search;
+    const title = $('#rev-title'); if (title) title.textContent = '¿Qué falló?';
+    const sub = $('#rev-sub'); if (sub) sub.textContent = reviewSummary(rv);
+    const legend = $('#rev-legend');
+    if (legend) {
+      const parts = [];
+      if (safeN > 0) parts.push('<span><i class="lg lg-safe"></i>Segura</span>');
+      if (mineN > 0) parts.push('<span><i class="lg lg-mine"></i>Mina deducible</span>');
+      parts.push('<span><i class="lg lg-fatal"></i>Aquí fallaste</span>');
+      if (wrongN > 0) parts.push('<span><i class="lg lg-wrong"></i>Mala bandera</span>');
+      legend.innerHTML = parts.join('');
+      legend.hidden = false;
+    }
+    const acts = ['<button type="button" id="rev-back" class="btn btn-primary" data-act="back">Ver tablero final</button>'];
+    if (state.mode === 'solo') {
+      acts.push('<button type="button" id="rev-secondary" class="btn btn-secondary" data-act="again">Jugar otra vez</button>');
+    } else if (state.mode === 'daily') {
+      acts.push('<button type="button" id="rev-secondary" class="btn btn-secondary" data-act="hub">Ver clasificación</button>');
+    } else if (state.mode === 'duel-race') {
+      const room = duel.room;
+      if (room && room.status === 'finished') {
+        if (duel.role === 'host') acts.push('<button type="button" id="rev-secondary" class="btn btn-secondary" data-act="rematch">Revancha</button>');
+        else if (room.rematchRequest) acts.push('<button type="button" id="rev-secondary" class="btn btn-secondary" data-act="request" disabled>Revancha pedida</button>');
+        else acts.push('<button type="button" id="rev-secondary" class="btn btn-secondary" data-act="request">Pedir revancha</button>');
+      }
+    }
+    const box = $('#rev-actions'); if (box) box.innerHTML = acts.join('');
+  }
+
+  // Pinta la posición anterior al fallo con las pistas: segura (verde), mina deducible (azul), tu fallo (rojo).
+  function paintReviewBoard(rv) {
+    const g = state.g; if (!g || !state.cellEls) return;
+    const n = rv.rows * rv.cols;
+    const safe = new Set(rv.analysis ? rv.analysis.safe : []);
+    const dedMines = new Set(rv.analysis ? rv.analysis.mines : []);
+    const wrong = new Set(rv.wrongFlags || []);
+    for (let i = 0; i < n; i++) {
+      const el = state.cellEls[i]; if (!el) continue;
+      el.classList.remove('just', 'pressing', 'nudge', 'pop', 'auto', 'exploded', 'mine-shown', 'wrong-flag', 'rev-safe', 'rev-mine', 'rev-fatal', 'rev-wrong');
+      el.style.removeProperty('--d');
+      if (rv.revealed[i]) {
+        const k = rv.adj[i];
+        el.className = 'cell revealed';
+        el.dataset.n = k ? String(k) : '';
+        el.textContent = k ? String(k) : '';
+        el.setAttribute('aria-label', k ? 'Descubierta, ' + k : 'Descubierta, vacía');
+      } else if (i === rv.fatal) {
+        el.className = 'cell exploded rev-fatal';
+        el.dataset.n = '';
+        el.innerHTML = ICON.mine;
+        el.setAttribute('aria-label', 'Aquí pisaste la mina');
+      } else if (rv.flagged[i]) {
+        if (wrong.has(i)) {
+          el.className = 'cell wrong-flag rev-wrong';
+          el.dataset.n = '';
+          el.innerHTML = ICON.wrongFlag;
+          el.setAttribute('aria-label', 'Bandera incorrecta');
+        } else {
+          el.className = 'cell flagged';
+          el.dataset.n = '';
+          el.innerHTML = ICON.flag;
+          el.setAttribute('aria-label', 'Bandera correcta');
+        }
+      } else if (dedMines.has(i)) {
+        el.className = 'cell rev-mine';
+        el.dataset.n = '';
+        el.innerHTML = ICON.flag;
+        el.setAttribute('aria-label', 'Mina deducible: podías haberla marcado');
+      } else if (safe.has(i)) {
+        el.className = 'cell rev-safe';
+        el.dataset.n = '';
+        el.textContent = '';
+        el.setAttribute('aria-label', 'Casilla segura: podías haber tocado aquí');
+      } else {
+        el.className = 'cell';
+        el.dataset.n = '';
+        el.textContent = '';
+        el.setAttribute('aria-label', 'Celda oculta');
+      }
+    }
   }
 
   /* ============================================================
@@ -2701,21 +2931,14 @@
     // overlays: cerrar con botones, fondo o Escape
     $$('[data-close]').forEach((b) => b.addEventListener('click', () => closeOverlay(b.dataset.close)));
     $$('.overlay').forEach((ov) => {
-      ov.addEventListener('click', (e) => {
-        if (e.target !== ov) return;
-        if (ov.id === 'ov-duel-result') return;
-        closeOverlay(ov.id);
-      });
+      ov.addEventListener('click', (e) => { if (e.target === ov) closeOverlay(ov.id); });
     });
     document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && overlayStack.length) {
-        const id = overlayStack[overlayStack.length - 1];
-        if (id !== 'ov-duel-result') closeOverlay(id);
-      }
+      if (e.key === 'Escape' && overlayStack.length) closeOverlay(overlayStack[overlayStack.length - 1]);
     });
-    $('#res-close').addEventListener('click', () => closeOverlay('ov-result'));
-    $('#res-view').addEventListener('click', () => closeOverlay('ov-result'));
-    $('#res-again').addEventListener('click', () => { Sound.click(); newSoloGame(state.level); });
+
+    // panel de fin de partida (resultado / revisión)
+    $('#end-dock').addEventListener('click', onEndDockClick);
 
     // estadísticas
     $('#btn-reset-stats').addEventListener('click', () => {
@@ -2765,16 +2988,10 @@
       toast(ok ? 'Enlace copiado' : 'No se pudo copiar. Mantén pulsado el enlace.');
     });
 
-    // duelo: sala de espera, carrera y resultado
+    // duelo: sala de espera y carrera (el resultado se gestiona en #end-dock)
     $('#btn-lobby-back').addEventListener('click', goSolo);
     $('#btn-start').addEventListener('click', startDuel);
     $('#btn-leave-wait').addEventListener('click', async () => { await leaveRoom(); showDuelLobby(); });
-    $('#dres-primary').addEventListener('click', () => {
-      const action = $('#dres-primary').dataset.action;
-      if (action === 'rematch') hostRematch();
-      else if (action === 'request') requestRematch();
-    });
-    $('#dres-leave').addEventListener('click', async () => { await leaveRoom(); showDuelLobby(); });
 
     // reto diario y grupo
     $('#btn-daily-back').addEventListener('click', () => { closeDailyHub(); goSolo(); });
@@ -2794,8 +3011,6 @@
       toast(ok ? 'Enlace copiado' : 'No se pudo copiar. Mantén pulsado el enlace.');
     });
     $('#btn-group-leave').addEventListener('click', onLeaveGroupClick);
-    $('#daily-res-hub').addEventListener('click', () => { closeOverlay('ov-daily-result', true); returnToDailyHub(); });
-    $('#daily-res-close').addEventListener('click', () => closeOverlay('ov-daily-result'));
 
     // tamaño / orientación
     if (window.ResizeObserver) {

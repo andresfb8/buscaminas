@@ -481,6 +481,100 @@
     };
   }
 
+  /* ---------- revisión de una jugada: qué se podía deducir ---------- */
+  // Desde una posición (casillas descubiertas + banderas; las banderas incorrectas se ignoran),
+  // aplica celda única, recuento global y subconjuntos SIN destapar casillas nuevas.
+  // Devuelve las jugadas que ya se podían deducir: casillas 100 % seguras y minas que se podían marcar.
+  function analyzePosition(rows, cols, mines, mine, adj, revealed, flagged) {
+    const t = topology(rows, cols);
+    const n = t.n, nb = t.nb;
+    const rev = new Uint8Array(n), flg = new Uint8Array(n);
+    let revCount = 0, flagCount = 0;
+    for (let i = 0; i < n; i++) {
+      if (revealed[i]) { rev[i] = 1; revCount++; }
+      else if (flagged && flagged[i] && mine[i]) { flg[i] = 1; flagCount++; }
+    }
+    const safeSet = new Set(), proven = new Set();
+    const target = n - mines;
+
+    function clueInfo(i) {
+      let fl = 0;
+      const unk = [];
+      const list = nb[i];
+      for (let k = 0; k < list.length; k++) {
+        const j = list[k];
+        if (flg[j]) fl++;
+        else if (!rev[j]) unk.push(j);
+      }
+      return { fl: fl, unk: unk, rem: adj[i] - fl };
+    }
+    function markSafe(list) {
+      let ch = false;
+      for (let k = 0; k < list.length; k++) {
+        const j = list[k];
+        if (!rev[j] && !flg[j] && !safeSet.has(j)) { safeSet.add(j); ch = true; }
+      }
+      return ch;
+    }
+    function markMines(list) {
+      let ch = false;
+      for (let k = 0; k < list.length; k++) {
+        const j = list[k];
+        if (!rev[j] && !flg[j]) { flg[j] = 1; flagCount++; proven.add(j); ch = true; }
+      }
+      return ch;
+    }
+
+    let guard = 0, changed = true;
+    while (changed && guard++ < 200) {
+      changed = false;
+      // 1) celda única sobre cada pista descubierta
+      for (let i = 0; i < n; i++) {
+        if (!rev[i] || adj[i] === 0) continue;
+        const c = clueInfo(i);
+        if (!c.unk.length) continue;
+        if (c.rem === 0) { if (markSafe(c.unk)) changed = true; }
+        else if (c.rem === c.unk.length) { if (markMines(c.unk)) changed = true; }
+      }
+      // 2) recuento global de minas
+      if (flagCount === mines) {
+        const rest = [];
+        for (let i = 0; i < n; i++) if (!rev[i] && !flg[i]) rest.push(i);
+        if (markSafe(rest)) changed = true;
+      }
+      // 3) regla de subconjuntos: U(a) ⊂ U(b) ⇒ (U(b)\U(a), rem(b)-rem(a))
+      const cons = [];
+      for (let i = 0; i < n; i++) {
+        if (!rev[i] || adj[i] === 0) continue;
+        const c = clueInfo(i);
+        if (c.rem > 0 && c.rem < c.unk.length) cons.push(c);
+      }
+      for (let a = 0; a < cons.length && !changed; a++) {
+        const A = cons[a];
+        for (let b = 0; b < cons.length; b++) {
+          if (a === b) continue;
+          const B = cons[b];
+          if (A.unk.length >= B.unk.length) continue;
+          let subset = true;
+          for (let k = 0; k < A.unk.length; k++) if (B.unk.indexOf(A.unk[k]) === -1) { subset = false; break; }
+          if (!subset) continue;
+          const diff = [];
+          for (let k = 0; k < B.unk.length; k++) if (A.unk.indexOf(B.unk[k]) === -1) diff.push(B.unk[k]);
+          const newRem = B.rem - A.rem;
+          if (newRem === 0) { if (markSafe(diff)) changed = true; }
+          else if (newRem === diff.length) { if (markMines(diff)) changed = true; }
+          if (changed) break;
+        }
+      }
+    }
+    const solved = revCount + safeSet.size >= target;
+    if (solved) {
+      // Todas las casillas seguras están descubiertas o demostradas: lo que siga oculto son minas.
+      for (let i = 0; i < n; i++) if (!rev[i] && !flg[i] && !safeSet.has(i)) { flg[i] = 1; flagCount++; proven.add(i); }
+    }
+    return { safe: Array.from(safeSet), mines: Array.from(proven), solved: solved };
+  }
+
   function startBoard(levelKey, board) {
     const lv = LEVELS[levelKey];
     if (!lv || !board || typeof board !== 'object') return null;
@@ -564,5 +658,6 @@
     DAILY_LEVEL: DAILY_LEVEL,
     createDailyBoard: createDailyBoard,
     openingRevealSize: openingRevealSize,
+    analyzePosition: analyzePosition,
   };
 });

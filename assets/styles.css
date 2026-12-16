@@ -906,6 +906,77 @@ button { background: none; border: 0; padding: 0; cursor: pointer; -webkit-tap-h
   .daily-stats tbody th { max-width: 76px; font-size: 13px; }
 }
 
+/* ============================================================
+   Fin de partida: panel que NO tapa el tablero + revisión de la jugada
+   ============================================================ */
+.end-dock {
+  flex: 0 0 auto; position: relative; z-index: 14;
+  margin: 0 7px calc(7px + env(safe-area-inset-bottom));
+  padding: 10px;
+  background: var(--surface); border-radius: 18px;
+  box-shadow: var(--shadow-float);
+  animation: dockIn 0.3s cubic-bezier(0.2, 0.9, 0.25, 1) both;
+}
+@keyframes dockIn { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: translateY(0); } }
+.end-pane { display: flex; flex-direction: column; gap: 8px; }
+.end-head { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.end-badge {
+  flex: 0 0 auto; width: 40px; height: 40px; border-radius: 13px; display: grid; place-items: center;
+  background: var(--surface-2); color: var(--ink-soft);
+}
+.end-badge svg { width: 23px; height: 23px; }
+.end-badge.win { background: var(--btn-accent); color: var(--btn-accent-ink); }
+.end-badge.rev { background: var(--p2-soft); color: var(--ink); }
+.end-text { min-width: 0; flex: 1 1 auto; display: flex; flex-direction: column; gap: 1px; }
+.end-text strong {
+  font-family: var(--font-display); font-weight: 800; font-size: 18px; line-height: 1.12; letter-spacing: -0.02em;
+  color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.end-text span { font-size: 12.5px; line-height: 1.32; color: var(--ink-soft); }
+.end-hint {
+  margin: 0 !important; padding: 7px 10px; border-radius: 11px;
+  background: var(--p1-soft); color: var(--ink); font-size: 12.5px !important; font-weight: 600; line-height: 1.35;
+}
+.end-compare { display: flex; flex-direction: column; gap: 5px; }
+.end-compare .dres-row { padding: 7px 10px; border-radius: 12px; gap: 8px; }
+.end-compare .dres-who strong { font-size: 14px; }
+.end-compare .dres-who span { font-size: 11px; }
+.end-compare .dres-meta b { font-size: 15px; }
+.end-compare .dres-meta span { font-size: 11px; }
+.end-actions { display: flex; align-items: stretch; gap: 7px; }
+.end-actions .btn {
+  flex: 1 1 0; min-width: 0; height: 46px; padding: 0 10px; border-radius: 14px;
+  font-size: 15px; letter-spacing: -0.01em;
+}
+.end-actions .btn-ghost { flex: 0 0 auto; height: 46px; padding: 0 10px; font-size: 13.5px; }
+.rev-legend { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 11px; font-weight: 600; color: var(--ink-soft); line-height: 1.2; }
+.rev-legend span { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.rev-legend .lg { width: 12px; height: 12px; border-radius: 3.5px; flex: 0 0 auto; display: inline-block; background: #234739; }
+.rev-legend .lg-safe { box-shadow: inset 0 0 0 2px #5FD08A; }
+.rev-legend .lg-mine { box-shadow: inset 0 0 0 2px #7FB0FF; }
+.rev-legend .lg-fatal { background: var(--accent); }
+.rev-legend .lg-wrong { background: var(--open); box-shadow: inset 0 0 0 1.5px var(--line); }
+
+/* pistas de la revisión sobre el tablero */
+.cell.rev-safe {
+  background: var(--tile);
+  box-shadow: inset 0 0 0 2.5px #5FD08A, 0 calc(var(--cell) * 0.055) 0 var(--tile-edge);
+}
+.cell.rev-safe::after {
+  content: ''; position: absolute; left: 50%; top: 50%; width: 34%; height: 34%;
+  transform: translate(-50%, -50%); border-radius: 50%; background: #5FD08A;
+}
+.cell.rev-mine {
+  background: var(--tile); color: var(--tile-ink);
+  box-shadow: inset 0 0 0 2.5px #7FB0FF, 0 calc(var(--cell) * 0.055) 0 var(--tile-edge);
+}
+.cell.rev-fatal {
+  animation: none !important;
+  box-shadow: inset 0 0 0 2.5px #FFF3E6, 0 0 0 2.5px var(--accent-strong), 0 6px 16px -4px rgba(228, 87, 46, 0.55) !important;
+  z-index: 2;
+}
+.cell.rev-wrong { color: var(--bad); }
+
 /* ---------- toast y confeti ---------- */
 .toast {
   position: fixed; left: 50%; bottom: calc(92px + env(safe-area-inset-bottom));
