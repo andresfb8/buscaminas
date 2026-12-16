@@ -732,6 +732,9 @@
      ============================================================ */
   const press = { active: false, idx: -1, pid: null, x: 0, y: 0, timer: null, fired: false, el: null };
   let lastPointerType = 'mouse';
+  // Evita el "clic fantasma": tras tocar una casilla, el navegador emite un click en esas coordenadas
+  // que podría caer sobre un botón del overlay que se acaba de abrir (p. ej. "Revancha") y activarlo solo.
+  const clickGuard = { armed: false, at: 0 };
 
   function cancelPress() {
     if (!press.active) return;
@@ -778,6 +781,7 @@
     clearTimeout(press.timer);
     if (el) el.classList.remove('pressing');
     press.active = false; press.idx = -1; press.pid = null; press.timer = null;
+    clickGuard.armed = true; clickGuard.at = performance.now();
     if (!fired) tapIndex(idx);
     restoreFace();
   }
@@ -2646,6 +2650,14 @@
      Eventos
      ============================================================ */
   function bindEvents() {
+    // Clic fantasma: cualquier gesto nuevo desarma la guarda; el primer click sintético tras tocar el tablero se descarta.
+    document.addEventListener('pointerdown', () => { clickGuard.armed = false; }, true);
+    document.addEventListener('click', (e) => {
+      if (!clickGuard.armed) return;
+      clickGuard.armed = false;
+      if (e.detail !== 0 && performance.now() - clickGuard.at < 500) { e.preventDefault(); e.stopPropagation(); }
+    }, true);
+
     // tablero
     const board = $('#board');
     board.addEventListener('pointerdown', onPointerDown);
