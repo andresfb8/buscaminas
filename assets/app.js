@@ -1210,11 +1210,12 @@
       if (lastState.guest) throw new Error('La sala ya está completa.');
       const joinMsg = { type: 'join', from: 'guest', pid: pid, name: name };
       cloudPublish(eTopic, joinMsg, { qos: 1 });
-      const t0 = Date.now(); let resent = false;
+      const t0 = Date.now(); let resends = 0;
       while (!(lastState && lastState.guest && lastState.guest.id === pid)) {
         if (failed) throw failed;
-        if (Date.now() - t0 > 5200) throw new Error('La sala no responde. Puede que se haya cerrado.');
-        if (!resent && Date.now() - t0 > 2000) { resent = true; cloudPublish(eTopic, joinMsg, { qos: 1 }); }
+        const waited = Date.now() - t0;
+        if (waited > 6500) throw new Error('La sala no responde. Puede que se haya cerrado.');
+        if ((resends === 0 && waited > 1200) || (resends === 1 && waited > 2800) || (resends === 2 && waited > 4600)) { resends++; cloudPublish(eTopic, joinMsg, { qos: 1 }); }
         await sleep(50);
       }
     } catch (e) {
@@ -1234,8 +1235,19 @@
     cloudUnsubscribe(eTopic, onEv);
     startGuestTimer();
     if (!duel.hasOffset) applyServerTime(lastState.now);
+    cleanInviteUrl();
     applyRoom(lastState);
     guestPing();
+  }
+
+  // Quita ?sala=... de la barra de direcciones tras entrar (así recargar no vuelve al formulario de invitación).
+  function cleanInviteUrl() {
+    try {
+      const u = new URL(location.href);
+      if (!u.searchParams.has('sala') && !u.searchParams.has('code')) return;
+      u.searchParams.delete('sala'); u.searchParams.delete('code');
+      history.replaceState(null, '', u.pathname + (u.search || '') + u.hash);
+    } catch (e) {}
   }
 
   /* ---------- conexión / sala: acciones comunes ---------- */
@@ -1967,15 +1979,15 @@
 
     // Cargar el juego individual de fondo (también sirve de respaldo al salir del duelo)
     state.mode = 'solo';
-    if (sala && /^[A-Z]{4}$/.test(sala)) {
-      loadSoloLevel(state.level);
-      showDuelLobby(sala);
-      return;
-    }
     if (readDuelSession()) {
       loadSoloLevel(state.level);
       const ok = await tryResumeDuel();
       if (ok) return;
+    }
+    if (sala && /^[A-Z]{4}$/.test(sala)) {
+      loadSoloLevel(state.level);
+      showDuelLobby(sala);
+      return;
     }
     loadSoloLevel(state.level);
   }
