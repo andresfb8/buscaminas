@@ -1,4 +1,4 @@
-BUSCAMINAS — cómo jugar (v1.6 · PWA online)
+BUSCAMINAS — cómo jugar (v1.7 · PWA online)
 ===========================================
 
 URL DE LA PWA (para cualquier móvil o PC, con internet):
@@ -38,15 +38,16 @@ Toca para descubrir (la primera casilla siempre abre zona segura).
 Toca un número con sus banderas puestas para despejar alrededor.
 "Sin adivinar" (en Ajustes) genera tableros que se resuelven solo con lógica.
 
-CASILLAS GRANDES Y TACTO PRECISO (en Ajustes)
----------------------------------------------
-- En el móvil, "Casillas grandes" viene activado: las casillas miden como
-  mínimo 30 px (antes 20-22 px en Intermedio o superior). Si el tablero no
-  cabe entero, deslízalo con el dedo; verás un aviso "Desliza el tablero".
-- Si prefieres ver todo el tablero de una vez, desactiva "Casillas grandes"
-  en Ajustes (las casillas se ajustan a la pantalla).
-- Los toques pegados al borde de una casilla se ignoran con un pequeño
-  aviso para evitar descubrir la casilla vecina sin querer.
+LUPA TÁCTIL Y TACTO PRECISO (en Ajustes)
+----------------------------------------
+- El tablero siempre cabe entero en la pantalla, sin scroll.
+- En el móvil, "Lupa al pulsar" viene activado: al apoyar el dedo aparece
+  una lupa con las casillas de alrededor y la casilla seleccionada marcada.
+  Si no es la que querías, desliza el dedo sin levantar hasta la correcta y
+  suelta: se juega la casilla resaltada. Mantén pulsado para marcar bandera
+  (la lupa también ayuda a elegir). Se puede desactivar en Ajustes.
+- Los toques pegados al borde de una casilla o en el hueco entre casillas
+  se ignoran con un pequeño aviso para evitar descubrir la casilla vecina.
 
 AL TERMINAR UNA PARTIDA: RESULTADO SIN TAPAR EL TABLERO + "¿QUÉ FALLÓ?"
 ------------------------------------------------------------------------
@@ -144,7 +145,7 @@ SERVIDOR LOCAL EN ESTE PC (opcional, para abrir el juego en casa)
 La tarea programada "Buscaminas Server" sigue disponible:
   - En este PC:   http://localhost:8080   (acceso directo "Buscaminas" del Escritorio)
   - En el móvil:  http://192.168.1.4:8080  (misma Wi-Fi)
-  - El servidor local sirve la misma app v1.6 (duelo y reto diario también van por internet).
+  - El servidor local sirve la misma app v1.7 (duelo y reto diario también van por internet).
   - Si no responde: doble clic en iniciar_servidor.bat (o Programador de tareas
     -> "Buscaminas Server" -> Ejecutar). Registro: server.log
 

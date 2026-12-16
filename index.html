@@ -113,7 +113,6 @@
           <div class="countdown-sub" id="countdown-sub">Mismo campo para los dos</div>
         </div>
         <div class="race-note" id="race-note" hidden></div>
-        <div class="pan-hint" id="pan-hint" aria-hidden="true">Desliza el tablero para ver todas las casillas</div>
       </section>
 
       <!-- Panel de fin de partida: se queda abajo y deja ver el tablero (resultado + revisión) -->
@@ -378,11 +377,11 @@
             <span class="menu-row-ico" aria-hidden="true">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7.5h8.5M18.5 7.5H20M4 16.5h2M11.5 16.5H20"/><circle cx="15.5" cy="7.5" r="2.6"/><circle cx="8.5" cy="16.5" r="2.6"/></svg>
             </span>
-            <span class="menu-row-text"><strong>Ajustes</strong><small>Tema, sonido, vibración, casillas, sin adivinar</small></span>
+            <span class="menu-row-text"><strong>Ajustes</strong><small>Tema, sonido, vibración, lupa, sin adivinar</small></span>
             <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
           </button>
         </div>
-        <p class="version">Buscaminas · v1.6</p>
+        <p class="version">Buscaminas · v1.7</p>
       </div>
     </div>
 
@@ -430,8 +429,8 @@
           <input type="checkbox" class="tgl" id="opt-noguess" role="switch">
         </label>
         <label class="set-row">
-          <span><strong>Casillas grandes</strong><small>Más cómodas para el dedo. En tableros grandes, desliza para mover el tablero.</small></span>
-          <input type="checkbox" class="tgl" id="opt-bigcells" role="switch">
+          <span><strong>Lupa al pulsar</strong><small>Amplía la zona alrededor del dedo para elegir bien la casilla; desliza sin levantar para corregir.</small></span>
+          <input type="checkbox" class="tgl" id="opt-loupe" role="switch">
         </label>
 
         <div class="howto">
@@ -442,10 +441,11 @@
             <li>Toca un <b>número</b> con sus banderas puestas para despejar las casillas de alrededor.</li>
           </ul>
         </div>
-        <p class="version">Buscaminas · v1.6</p>
+        <p class="version">Buscaminas · v1.7</p>
       </div>
     </div>
 
+    <div class="tap-loupe" id="tap-loupe" aria-hidden="true" hidden></div>
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
     <div class="confetti" id="confetti" aria-hidden="true"></div>
   </div>

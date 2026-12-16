@@ -29,6 +29,9 @@ with sync_playwright() as p:
     shot(pg, "q02_menu.png")
     pg.locator('#menu-levels .level-opt[data-level="intermediate"]').click(); time.sleep(0.8)
     print("intermediate:", metrics(pg)); shot(pg, "q03_intermediate.png")
+    # el tablero cabe entero (sin scroll) y en táctil la lupa viene activada
+    assert pg.evaluate("() => { const vp = document.getElementById('board-viewport'), b = document.getElementById('board').getBoundingClientRect(), v = vp.getBoundingClientRect(); return b.left >= v.left - 0.5 && b.right <= v.right + 0.5 && b.top >= v.top - 0.5 && b.bottom <= v.bottom + 0.5 && vp.scrollWidth <= vp.clientWidth && vp.scrollHeight <= vp.clientHeight; }")
+    assert pg.evaluate("__bm.prefs.tapLoupe") is True
     pick_level(pg, "advanced"); print("advanced:", metrics(pg)); shot(pg, "q04_advanced.png")
     pick_level(pg, "expert"); print("expert:", metrics(pg)); shot(pg, "q05_expert.png")
     pick_level(pg, "master"); print("master:", metrics(pg)); shot(pg, "q06_master.png")
@@ -112,6 +115,7 @@ with sync_playwright() as p:
 
     # settings via menu + dark theme
     pg.locator("#btn-menu").click(); time.sleep(0.45); pg.locator("#menu-settings").click(); time.sleep(0.75)
+    assert pg.locator("#opt-loupe").count() == 1 and pg.is_checked("#opt-loupe")
     shot(pg, "q13_settings.png")
     pg.locator('#theme-seg button[data-theme-choice="dark"]').click(); time.sleep(0.5)
     pg.keyboard.press("Escape"); time.sleep(0.45)

@@ -58,7 +58,7 @@
      ============================================================ */
   const prefs = Object.assign({
     theme: 'system', sound: true, haptics: true, noGuess: true, flagMode: false,
-    level: 'beginner', duelLevel: 'beginner', duelOpening: 'shown', bigCells: COARSE_POINTER, name: 'Jugador',
+    level: 'beginner', duelLevel: 'beginner', duelOpening: 'shown', tapLoupe: COARSE_POINTER, name: 'Jugador',
   }, loadJSON(LS_PREFS, {}));
   function savePrefs() { saveJSON(LS_PREFS, prefs); }
 
@@ -202,7 +202,6 @@
     mode: 'solo', race: null, review: null,
     soloBase: 0, soloStart: null,
     resultToken: 0, layoutKey: null, faceMood: 'calm', resizeQueued: false,
-    pannable: false, panHintShown: false, panHintTimer: null,
   };
 
   const duel = {
@@ -353,61 +352,23 @@
     const fitH = Math.floor((availH - gap * (rows + 1)) / rows);
     const cap = cols <= 10 ? 46 : 36;
     let cell = Math.min(fitW, fitH, cap);
-    // Casillas grandes: mínimo 30 px (cómodo para el dedo) mientras se juega; si no caben, el tablero se desliza.
-    // Con el panel de fin abierto se ajusta entero para que el resultado y la revisión se vean completos.
-    const endDock = $('#end-dock');
-    const endOpen = !!(endDock && !endDock.hidden);
-    const big = prefs.bigCells !== false && !endOpen;
-    if (big) cell = Math.max(cell, 30);
     cell = Math.max(12, cell);
     board.style.setProperty('--cols', cols);
     board.style.setProperty('--cell', cell + 'px');
     board.style.setProperty('--gap', gap + 'px');
-    const boardW = cols * cell + (cols + 1) * gap;
-    const boardH = rows * cell + (rows + 1) * gap;
-    board.style.marginLeft = boardW <= availW ? Math.max(0, Math.floor((availW - boardW) / 2)) + 'px' : '0px';
-    board.style.marginTop = boardH <= availH ? Math.max(0, Math.floor((availH - boardH) / 2)) + 'px' : '0px';
-    const pannable = boardW > availW + 1 || boardH > availH + 1;
-    state.pannable = pannable;
-    vp.classList.toggle('is-pannable', pannable);
-    vp.classList.toggle('is-pan-x', boardW > availW + 1);
-    vp.classList.toggle('is-pan-y', boardH > availH + 1);
     state.layoutKey = cols + 'x' + cell;
-    updatePanHint();
   }
   function queueLayout() {
     if (state.resizeQueued) return;
     state.resizeQueued = true;
     requestAnimationFrame(() => { state.resizeQueued = false; layoutBoard(); });
   }
-  function updatePanHint() {
-    const hint = $('#pan-hint'); if (!hint) return;
-    if (!state.pannable) { hint.classList.remove('show'); return; }
-    if (state.panHintShown) return;
-    state.panHintShown = true;
-    hint.classList.add('show');
-    if (state.panHintTimer) clearTimeout(state.panHintTimer);
-    state.panHintTimer = setTimeout(() => { hint.classList.remove('show'); }, 4200);
-  }
-  function hidePanHint() {
-    const hint = $('#pan-hint'); if (hint) hint.classList.remove('show');
-  }
-  function resetBoardScroll() {
-    const vp = $('#board-viewport'); if (!vp) return;
-    vp.scrollLeft = 0; vp.scrollTop = 0;
-  }
-  function ensureCellVisible(idx) {
-    const vp = $('#board-viewport'), el = state.cellEls[idx]; if (!vp || !el) return;
-    const vr = vp.getBoundingClientRect(), er = el.getBoundingClientRect(), m = 6;
-    if (er.left < vr.left + m) vp.scrollLeft = Math.max(0, vp.scrollLeft - (vr.left + m - er.left));
-    else if (er.right > vr.right - m) vp.scrollLeft += (er.right - (vr.right - m));
-    if (er.top < vr.top + m) vp.scrollTop = Math.max(0, vp.scrollTop - (vr.top + m - er.top));
-    else if (er.bottom > vr.bottom - m) vp.scrollTop += (er.bottom - (vr.bottom - m));
-  }
 
   function buildBoard() {
     const g = state.g; if (!g) return;
     resetEndDock();
+    cancelPress();
+    hideTapLoupe();
     const board = $('#board');
     board.innerHTML = '';
     board.className = 'board';
@@ -423,10 +384,7 @@
     board.appendChild(frag);
     state.layoutKey = null;
     for (let i = 0; i < n; i++) paintCell(i);
-    resetBoardScroll();
-    hidePanHint();
     layoutBoard();
-    resetBoardScroll();
     updateHud(false);
   }
 
@@ -510,7 +468,7 @@
     $('#opt-sound').checked = !!prefs.sound;
     $('#opt-haptics').checked = !!prefs.haptics;
     $('#opt-noguess').checked = !!prefs.noGuess;
-    $('#opt-bigcells').checked = prefs.bigCells !== false;
+    $('#opt-loupe').checked = prefs.tapLoupe !== false;
     $$('#theme-seg button').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.themeChoice === prefs.theme)));
   }
 
@@ -810,17 +768,101 @@
   /* ============================================================
      Entrada táctil / ratón / teclado
      ============================================================ */
-  const press = { active: false, idx: -1, pid: null, x: 0, y: 0, timer: null, fired: false, el: null };
+  const press = { active: false, idx: -1, pid: null, x: 0, y: 0, timer: null, fired: false, el: null, type: 'mouse' };
   let lastPointerType = 'mouse';
   // Evita el "clic fantasma": tras tocar una casilla, el navegador emite un click en esas coordenadas
   // que podría caer sobre un botón del overlay que se acaba de abrir (p. ej. "Revancha") y activarlo solo.
   const clickGuard = { armed: false, at: 0 };
 
+  // Lupa táctil: al pulsar se amplía la zona alrededor del dedo; deslizando se elige la casilla y al soltar se juega.
+  function hideTapLoupe() {
+    const l = $('#tap-loupe'); if (!l) return;
+    l.hidden = true;
+    if (l.firstChild) l.textContent = '';
+  }
+  function cellIndexAtPoint(x, y) {
+    const g = state.g, board = $('#board'); if (!g || !board) return -1;
+    const r = board.getBoundingClientRect();
+    if (x < r.left || x > r.right || y < r.top || y > r.bottom) return -1;
+    const cell = parseFloat(board.style.getPropertyValue('--cell')) || 24;
+    const gap = parseFloat(board.style.getPropertyValue('--gap')) || 0;
+    const pitch = cell + gap;
+    let col = Math.round((x - (r.left + gap) - cell / 2) / pitch);
+    let row = Math.round((y - (r.top + gap) - cell / 2) / pitch);
+    col = Math.max(0, Math.min(g.cols - 1, col));
+    row = Math.max(0, Math.min(g.rows - 1, row));
+    return row * g.cols + col;
+  }
+  function renderTapLoupe(idx) {
+    const loupe = $('#tap-loupe'); if (!loupe) return;
+    const g = state.g; if (!g || idx < 0 || idx >= g.rows * g.cols) { hideTapLoupe(); return; }
+    const cols = g.cols, rows = g.rows;
+    const r = Math.floor(idx / cols), c = idx % cols;
+    let html = '';
+    for (let dr = -1; dr <= 1; dr++) {
+      for (let dc = -1; dc <= 1; dc++) {
+        const rr = r + dr, cc = c + dc;
+        if (rr < 0 || rr >= rows || cc < 0 || cc >= cols) { html += '<div class="cell loupe-void"></div>'; continue; }
+        const j = rr * cols + cc, src = state.cellEls[j], el = src ? src : null;
+        const base = el ? (el.className || 'cell') : 'cell';
+        const cls = base.replace(/\b(just|pressing|nudge|pop|auto)\b/g, '').replace(/\s+/g, ' ').trim() + (j === idx ? ' loupe-target' : '');
+        const dn = el && el.dataset.n ? ' data-n="' + escapeHtml(el.dataset.n) + '"' : '';
+        html += '<div class="' + escapeHtml(cls) + '"' + dn + '>' + (el ? el.innerHTML : '') + '</div>';
+      }
+    }
+    loupe.innerHTML = html;
+    loupe.hidden = false;
+  }
+  function positionTapLoupe(x, y) {
+    const loupe = $('#tap-loupe'); if (!loupe || loupe.hidden) return;
+    const lw = loupe.offsetWidth || 144, lh = loupe.offsetHeight || 144, off = 20, m = 8;
+    let left = Math.max(m, Math.min(window.innerWidth - lw - m, x - lw / 2));
+    let top = y - lh - off;
+    if (top < m) top = Math.min(window.innerHeight - lh - m, y + off);
+    top = Math.max(m, top);
+    loupe.style.left = Math.round(left) + 'px';
+    loupe.style.top = Math.round(top) + 'px';
+  }
+  function showTapLoupe(idx, x, y) {
+    if (!prefs.tapLoupe) { hideTapLoupe(); return; }
+    renderTapLoupe(idx);
+    positionTapLoupe(x, y);
+  }
+  function armPressTimer() {
+    clearTimeout(press.timer); press.timer = null;
+    if (press.type !== 'touch' || prefs.flagMode || press.fired) return;
+    press.timer = setTimeout(() => {
+      if (!press.active || press.fired) return;
+      const target = press.idx;
+      press.timer = null; press.fired = true;
+      if (press.el) press.el.classList.remove('pressing');
+      hideTapLoupe();
+      if (target < 0 || !canInteract()) { restoreFace(); return; }
+      const res = E.toggleFlag(state.g, target);
+      handleResult(res, {});
+      restoreFace();
+      press.active = false; press.idx = -1; press.pid = null; press.el = null;
+    }, LONG_PRESS_MS);
+  }
+  function setPressTarget(idx, x, y) {
+    if (idx === press.idx) { if (idx >= 0) positionTapLoupe(x, y); return; }
+    if (press.el) press.el.classList.remove('pressing');
+    clearTimeout(press.timer); press.timer = null;
+    press.idx = idx;
+    const el = idx >= 0 ? state.cellEls[idx] : null;
+    press.el = el;
+    if (!el) { hideTapLoupe(); return; }
+    const hidden = !state.g.revealed[idx];
+    if (hidden) el.classList.add('pressing');
+    showTapLoupe(idx, x, y);
+    if (hidden) { setFace('nervous'); armPressTimer(); } else { restoreFace(); }
+  }
   function cancelPress() {
     if (!press.active) return;
     clearTimeout(press.timer);
     if (press.el) press.el.classList.remove('pressing');
-    press.active = false; press.idx = -1; press.pid = null; press.timer = null;
+    hideTapLoupe();
+    press.active = false; press.idx = -1; press.pid = null; press.timer = null; press.el = null; press.fired = false;
     restoreFace();
   }
   function onPointerDown(e) {
@@ -833,37 +875,44 @@
     const g = state.g, idx = Number(el.dataset.i);
     press.active = true; press.idx = idx; press.pid = e.pointerId;
     press.x = e.clientX; press.y = e.clientY; press.fired = false; press.el = el; press.timer = null;
+    press.type = e.pointerType || 'mouse';
     const hidden = !g.revealed[idx];
+    if (press.type === 'touch') {
+      showTapLoupe(idx, e.clientX, e.clientY);
+      if (hidden) el.classList.add('pressing');
+    }
     if (!hidden) return;
     setFace('nervous');
     // Pulsación larga = bandera (solo en modo revelar; en modo bandera el toque ya marca)
-    if (!prefs.flagMode && e.pointerType !== 'mouse') {
-      el.classList.add('pressing');
-      press.timer = setTimeout(() => {
-        if (!press.active || press.idx !== idx) return;
-        press.timer = null; press.fired = true;
-        el.classList.remove('pressing');
-        if (!canInteract()) return;
-        const res = E.toggleFlag(state.g, idx);
-        handleResult(res, {});
-        restoreFace();
-        press.pid = -1;
-      }, LONG_PRESS_MS);
-    }
+    if (!prefs.flagMode && press.type !== 'mouse') armPressTimer();
   }
   function onPointerMove(e) {
     if (!press.active || e.pointerId !== press.pid) return;
+    if (press.type === 'touch') {
+      if (press.fired) return;
+      const idx = cellIndexAtPoint(e.clientX, e.clientY);
+      if (idx !== press.idx) setPressTarget(idx, e.clientX, e.clientY);
+      else if (idx >= 0) positionTapLoupe(e.clientX, e.clientY);
+      return;
+    }
     if (Math.abs(e.clientX - press.x) > 12 || Math.abs(e.clientY - press.y) > 12) cancelPress();
   }
   function onPointerUp(e) {
     if (!press.active || e.pointerId !== press.pid) return;
-    const idx = press.idx, fired = press.fired, el = press.el;
+    const isTouch = (e.pointerType || press.type) === 'touch';
+    const fired = press.fired;
+    let idx = press.idx, el = press.el;
     clearTimeout(press.timer);
-    if (el) el.classList.remove('pressing');
-    press.active = false; press.idx = -1; press.pid = null; press.timer = null;
+    hideTapLoupe();
+    if (press.el) press.el.classList.remove('pressing');
+    if (!fired && isTouch && typeof e.clientX === 'number') {
+      idx = cellIndexAtPoint(e.clientX, e.clientY);
+      el = idx >= 0 ? state.cellEls[idx] : null;
+    }
+    press.active = false; press.idx = -1; press.pid = null; press.timer = null; press.el = null;
     clickGuard.armed = true; clickGuard.at = performance.now();
-    if (!fired) {
-      if (e.pointerType === 'touch' && touchTapNearEdge(el, e.clientX, e.clientY)) {
+    if (!fired && idx >= 0) {
+      if (isTouch && touchTapNearEdge(el, e.clientX, e.clientY)) {
         nudgeCell(idx); Sound.nudge(); buzz(8);
       } else tapIndex(idx);
     }
@@ -1718,7 +1767,6 @@
         stopCountdown();
         Sound.go(); buzz(28);
         updateClock();
-        state.panHintShown = false; updatePanHint();
       }
       return;
     }
@@ -1804,7 +1852,6 @@
       stopCountdown();
       Sound.go(); buzz(28);
       updateClock();
-      state.panHintShown = false; updatePanHint();
     }
   }
 
@@ -2911,7 +2958,6 @@
     paintReviewBoard(rv);
     Sound.click();
     queueLayout();
-    requestAnimationFrame(() => ensureCellVisible(rv.fatal));
   }
 
   function leaveReview() {
@@ -3054,11 +3100,6 @@
 
     // tablero
     const board = $('#board');
-    const vpScroll = $('#board-viewport');
-    if (vpScroll) {
-      vpScroll.addEventListener('scroll', hidePanHint, { passive: true });
-      vpScroll.addEventListener('pointerdown', hidePanHint, { passive: true });
-    }
     board.addEventListener('pointerdown', onPointerDown);
     window.addEventListener('pointerup', onPointerUp);
     window.addEventListener('pointermove', onPointerMove, { passive: true });
@@ -3135,13 +3176,9 @@
       if (state.mode === 'solo' && state.g && state.g.status === 'ready' && state.g.flags === 0) newSoloGame(state.level);
       else toast('Se aplicará a las nuevas partidas');
     });
-    $('#opt-bigcells').addEventListener('change', (e) => {
-      prefs.bigCells = e.target.checked; savePrefs();
-      state.panHintShown = false;
-      state.layoutKey = null;
-      resetBoardScroll();
-      layoutBoard();
-      resetBoardScroll();
+    $('#opt-loupe').addEventListener('change', (e) => {
+      prefs.tapLoupe = e.target.checked; savePrefs();
+      if (!prefs.tapLoupe) hideTapLoupe();
     });
 
     // duelo: lobby
