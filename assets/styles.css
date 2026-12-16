@@ -6,14 +6,14 @@
 
 @font-face {
   font-family: 'Bricolage Grotesque';
-  src: url('../fonts/bricolage-latin.woff2') format('woff2');
+  src: url('fonts/bricolage-latin.woff2') format('woff2');
   font-weight: 400 800;
   font-style: normal;
   font-display: swap;
 }
 @font-face {
   font-family: 'Onest';
-  src: url('../fonts/onest-latin.woff2') format('woff2');
+  src: url('fonts/onest-latin.woff2') format('woff2');
   font-weight: 400 800;
   font-style: normal;
   font-display: swap;
