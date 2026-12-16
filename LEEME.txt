@@ -1,0 +1,75 @@
+BUSCAMINAS — cómo jugar (v1.3 · PWA online)
+===========================================
+
+URL DE LA PWA (para cualquier móvil o PC, con internet):
+  https://andresfb8.github.io/buscaminas/
+
+  - Es una PWA instalable: se abre a pantalla completa como una app.
+  - Una vez cargada, el juego individual funciona sin conexión.
+  - El duelo 1v1 va por internet: los dos móviles ya NO tienen que estar en
+    la misma Wi-Fi.
+  - Copia del proyecto en este PC:  C:\Users\Usuario\Desktop\Antigravity\buscaminas
+
+INSTALAR EN EL MÓVIL
+--------------------
+- Android (Chrome): abre la URL -> menú ⋮ -> "Instalar aplicación"
+  (o "Añadir a pantalla de inicio").
+- iPhone (Safari): abre la URL -> Compartir -> "Añadir a pantalla de inicio".
+- PC (Chrome/Edge): icono de instalar de la barra de direcciones.
+
+CONTROLES (HUD compacta arriba)
+-------------------------------
+[☰]  Menú: niveles, duelo 1v1, estadísticas y ajustes
+[⚑ 010]  Minas restantes
+[🙂]  Cara: nueva partida
+[00:00]  Tiempo
+[⚑]  Botón de bandera: actívalo para marcar tocando (en modo normal,
+     mantén pulsada una casilla para poner bandera)
+
+NIVELES (escalera suave: 10 -> 40 -> 62 -> 86 -> 110 minas)
+-----------------------------------------------------------
+- Principiante:  9×9   · 10 minas   (81 casillas;  celdas de 39 px)
+- Intermedio:   16×16  · 40 minas   (256 casillas; celdas de 22 px)
+- Avanzado:     16×22  · 62 minas   (352 casillas; celdas de 22 px)
+- Experto:      18×26  · 86 minas   (468 casillas; celdas de 20 px)
+- Maestro:      18×30  · 110 minas  (540 casillas; celdas de 20 px, llena la pantalla)
+
+Toca para descubrir (la primera casilla siempre abre zona segura).
+Toca un número con sus banderas puestas para despejar alrededor.
+"Sin adivinar" (en Ajustes) genera tableros que se resuelven solo con lógica.
+
+DUELO 1v1 ONLINE (mismo campo para los dos)
+-------------------------------------------
+- Solo hace falta internet en los dos móviles.
+- Móvil A: ☰ -> "Duelo 1v1" -> nombre -> nivel -> "Crear sala".
+- Móvil B: escanea el QR de la sala (o abre el enlace / escribe el código
+  de 4 letras) -> "Unirse".
+- Móvil A: "Empezar duelo". Cuenta atrás 3-2-1 y... ¡a despejar!
+- Gana quien despeje el campo antes o quien no pise una mina.
+- Al terminar: "Revancha" (nuevo tablero) o "Salir".
+- Cómo funciona: la sala viaja por un broker MQTT público (broker.emqx.io,
+  conexión cifrada WSS) con un código aleatorio de 4 letras; no hay cuentas
+  ni servidor propio. Si el anfitrión cierra la página, la sala se cierra
+  (el invitado lo ve y vuelve al lobby).
+
+SERVIDOR LOCAL EN ESTE PC (opcional, para abrir el juego en casa)
+-----------------------------------------------------------------
+La tarea programada "Buscaminas Server" sigue disponible:
+  - En este PC:   http://localhost:8080   (acceso directo "Buscaminas" del Escritorio)
+  - En el móvil:  http://192.168.1.4:8080  (misma Wi-Fi)
+  - El servidor local sirve la misma app v1.3 (el duelo también va por internet).
+  - Si no responde: doble clic en iniciar_servidor.bat (o Programador de tareas
+    -> "Buscaminas Server" -> Ejecutar). Registro: server.log
+
+ARCHIVOS
+--------
+- index.html, assets/          -> el juego (HTML/CSS/JS, fuentes e iconos locales)
+- manifest.webmanifest, sw.js  -> PWA: instalación y caché sin conexión
+- assets/vendor/               -> mqtt.min.js (duelo online) y qrcode.js (QR de sala)
+- assets/screenshots/          -> capturas para la ficha de instalación
+- server.py                    -> servidor local opcional (sirve la app en Wi-Fi)
+- iniciar_servidor.bat         -> arranca el servidor local a mano
+- qr.png                       -> QR de la URL pública de la PWA
+- server.log                   -> registro del servidor local
+- tests/                       -> pruebas automáticas (Node y Playwright)
+- PRODUCT.md                   -> notas de producto

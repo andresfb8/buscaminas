@@ -1,0 +1,290 @@
+/* Engine tests: run with `node tests/engine.test.js` */
+'use strict';
+const assert = require('assert');
+const E = require('../assets/engine.js');
+
+let passed = 0;
+function test(name, fn) {
+  try { fn(); passed++; console.log('  ok  ' + name); }
+  catch (e) { console.error('FAIL  ' + name + '\n      ' + (e && e.stack || e)); process.exitCode = 1; }
+}
+
+function makeReadyPlaying(level, noGuess) {
+  const g = E.createGame(level, { noGuess: !!noGuess });
+  E.placeMines(g, Math.floor(g.rows * g.cols / 2));
+  return g;
+}
+
+/* Manual scenario: 3x3 board not in LEVELS, so we build state by hand. */
+function customGame(rows, cols, minePositions, safeOpening) {
+  // Build on a real level then override dims (topology is cached by rows x cols).
+  const g = E.createGame('beginner', { noGuess: false });
+  const n = rows * cols;
+  g.rows = rows; g.cols = cols; g.mines = minePositions.length;
+  g.mine = new Uint8Array(n); g.adj = new Uint8Array(n);
+  g.revealed = new Uint8Array(n); g.flagged = new Uint8Array(n);
+  g.flags = 0; g.revealedCount = 0; g.status = 'playing'; g.exploded = -1;
+  for (const m of minePositions) g.mine[m] = 1;
+  E.computeAdj(g);
+  return g;
+}
+
+console.log('Engine tests');
+
+test('levels definition: escalera suave de minas y tableros cómodos en móvil', () => {
+  assert.deepStrictEqual(Object.keys(E.LEVELS), ['beginner', 'intermediate', 'advanced', 'expert', 'master']);
+  assert.deepStrictEqual(E.LEVEL_ORDER, ['beginner', 'intermediate', 'advanced', 'expert', 'master']);
+  assert.deepStrictEqual([E.LEVELS.beginner.rows, E.LEVELS.beginner.cols, E.LEVELS.beginner.mines], [9, 9, 10]);
+  assert.deepStrictEqual([E.LEVELS.intermediate.cols, E.LEVELS.intermediate.rows, E.LEVELS.intermediate.mines], [16, 16, 40]);
+  assert.deepStrictEqual([E.LEVELS.advanced.cols, E.LEVELS.advanced.rows, E.LEVELS.advanced.mines], [16, 22, 62]);
+  assert.deepStrictEqual([E.LEVELS.expert.cols, E.LEVELS.expert.rows, E.LEVELS.expert.mines], [18, 26, 86]);
+  assert.deepStrictEqual([E.LEVELS.master.cols, E.LEVELS.master.rows, E.LEVELS.master.mines], [18, 30, 110]);
+  // Todos los niveles caben en vertical en un móvil (más filas que columnas), máx. 18 columnas y 540 casillas
+  let prevMines = 0;
+  for (const key of E.LEVEL_ORDER) {
+    const lv = E.LEVELS[key];
+    assert.ok(lv.rows >= lv.cols, key + ' debe ser vertical');
+    assert.ok(lv.cols <= 18, key + ' no debe pasar de 18 columnas (celdas ≥ 20 px en móvil)');
+    assert.ok(lv.rows * lv.cols <= 540, key + ' no debe pasar de 540 casillas');
+    assert.ok(lv.mines > prevMines, key + ' debe tener más minas que el nivel anterior');
+    assert.ok(lv.mines - prevMines <= 32, key + ': salto de minas demasiado grande (' + (lv.mines - prevMines) + ')');
+    prevMines = lv.mines;
+  }
+});
+
+test('first tap always safe and opens a 3x3 area (all levels, many seeds)', () => {
+  for (const key of E.LEVEL_ORDER) {
+    for (let k = 0; k < 30; k++) {
+      const g = E.createGame(key, { noGuess: false });
+      const idx = Math.floor(Math.random() * g.rows * g.cols);
+      const r = E.tapCell(g, idx, false);
+      assert.notStrictEqual(r.kind, 'lost');
+      assert.strictEqual(g.status, 'playing');
+      assert.strictEqual(g.mine[idx], 0);
+      assert.strictEqual(g.adj[idx], 0);
+      let mines = 0;
+      for (let i = 0; i < g.mine.length; i++) mines += g.mine[i];
+      assert.strictEqual(mines, g.mines);
+      // the 3x3 around first tap is revealed
+      const nb = E.topology(g.rows, g.cols).nb[idx];
+      assert.strictEqual(g.revealed[idx], 1);
+      for (const j of nb) { assert.strictEqual(g.mine[j], 0); assert.strictEqual(g.revealed[j], 1); }
+      // adj matches mine layout
+      for (let i = 0; i < g.mine.length; i++) {
+        let c = 0; for (const j of E.topology(g.rows, g.cols).nb[i]) c += g.mine[j];
+        assert.strictEqual(g.adj[i], c);
+      }
+    }
+  }
+});
+
+test('flood reveal invariants (random plays)', () => {
+  for (const key of E.LEVEL_ORDER) {
+    for (let k = 0; k < 15; k++) {
+      const g = E.createGame(key, { noGuess: false });
+      // play random safe taps until win or a cap
+      let guard = 0;
+      while (g.status === 'ready' || g.status === 'playing') {
+        if (guard++ > 400) break;
+        const hidden = [];
+        for (let i = 0; i < g.revealed.length; i++) if (!g.revealed[i]) hidden.push(i);
+        const pick = hidden[Math.floor(Math.random() * hidden.length)];
+        const r = E.tapCell(g, pick, false);
+        if (r.kind === 'lost') break;
+        // invariants after reveal: revealedCount consistent; zero cells surrounded by revealed non-flagged
+        let cnt = 0; for (let i = 0; i < g.revealed.length; i++) cnt += g.revealed[i];
+        assert.strictEqual(cnt, g.revealedCount);
+        if (g.status === 'won') {
+          assert.strictEqual(g.revealedCount, g.rows * g.cols - g.mines);
+          assert.strictEqual(g.flags, g.mines);
+        }
+      }
+    }
+  }
+});
+
+test('synthetic: flags, blocked reveal, chord mismatch and win by chord', () => {
+  // 4x4, mines at 0 and 15
+  const g = customGame(4, 4, [0, 15]);
+  let r = E.tapCell(g, 5, true);           // flag before first reveal (ready state alternative tested elsewhere)
+  assert.strictEqual(r.kind, 'flag');
+  assert.strictEqual(g.flags, 1);
+  r = E.tapCell(g, 5, true);
+  assert.strictEqual(r.kind, 'unflag');
+  assert.strictEqual(g.flags, 0);
+  E.tapCell(g, 5, true);                    // flag again
+  r = E.tapCell(g, 5, false);               // reveal mode tap on flagged cell is blocked
+  assert.strictEqual(r.kind, 'blocked');
+  assert.strictEqual(g.revealed[5], 0);
+  E.tapCell(g, 5, true);                    // unflag
+  // reveal number 5 (adj = 1 because of mine 0)
+  r = E.tapCell(g, 5, false);
+  assert.strictEqual(r.kind, 'reveal');
+  assert.strictEqual(g.adj[5], 1);
+  assert.deepStrictEqual(r.cells, [{ idx: 5, depth: 0 }]);
+  // chord on 5 without flags -> mismatch, nothing happens
+  r = E.tapCell(g, 5, false);
+  assert.strictEqual(r.kind, 'none');
+  assert.strictEqual(r.mismatch, true);
+  // flag the mine 0, then tap the revealed number 5 -> chord; the zero flood clears everything safe -> won
+  r = E.tapCell(g, 0, true);
+  assert.strictEqual(r.kind, 'flag');
+  r = E.tapCell(g, 5, false);
+  assert.strictEqual(r.kind, 'won');
+  assert.strictEqual(g.status, 'won');
+  assert.strictEqual(g.revealedCount, 14);
+  assert.strictEqual(g.flags, 2);
+  assert.deepStrictEqual(r.autoFlagged, [15]);
+  assert.ok(r.cells.some(c => c.idx === 1));
+  assert.ok(r.cells.some(c => c.idx === 10));
+});
+
+test('synthetic: chord into a mine loses and reports wrong flags', () => {
+  const g = customGame(4, 4, [0, 15]);
+  E.tapCell(g, 5, false);                   // clue 5 (adj 1)
+  E.tapCell(g, 6, true);                    // wrong flag on safe cell 6
+  const r = E.tapCell(g, 5, false);         // flags around 5 (1) == adj -> chord reveals mine 0
+  assert.strictEqual(r.kind, 'lost');
+  assert.strictEqual(r.exploded, 0);
+  assert.deepStrictEqual(r.mines, [15]);
+  assert.ok(r.wrongFlags.includes(6));
+  assert.strictEqual(g.status, 'lost');
+  assert.strictEqual(E.tapCell(g, 1, false).kind, 'none');
+  assert.strictEqual(E.toggleFlag(g, 2).kind, 'none');
+});
+
+test('synthetic: direct mine tap loses; win auto-flags remaining mines', () => {
+  // 2x2 with a single mine at 0
+  const g = customGame(2, 2, [0]);
+  let r = E.tapCell(g, 3, false);           // reveal safe cell 3 (adj 1)
+  assert.strictEqual(r.kind, 'reveal');
+  assert.strictEqual(g.adj[3], 1);
+  r = E.tapCell(g, 3, false);               // chord with no flags -> mismatch
+  assert.strictEqual(r.kind, 'none');
+  assert.strictEqual(r.mismatch, true);
+  E.tapCell(g, 0, true);                    // flag mine 0
+  r = E.tapCell(g, 3, false);               // chord reveals 1 and 2 -> board cleared -> won
+  assert.strictEqual(r.kind, 'won');
+  assert.strictEqual(g.status, 'won');
+  assert.strictEqual(g.flags, 1);
+  // direct mine tap
+  const h = customGame(2, 2, [0]);
+  E.tapCell(h, 1, false);
+  const rl = E.tapCell(h, 0, false);
+  assert.strictEqual(rl.kind, 'lost');
+  assert.strictEqual(rl.exploded, 0);
+  assert.deepStrictEqual(rl.mines, []);
+  assert.deepStrictEqual(rl.wrongFlags, []);
+});
+
+test('synthetic: winning by auto-flagging when flag was not placed', () => {
+  // 3x3 with a single mine at 0; open at cell 4 (center, adj 1) then chord? flags needed.
+  // Instead: reveal 4, flag 0, chord 4 -> reveals all remaining cells -> won with flags == 1.
+  const g = customGame(3, 3, [0]);
+  E.tapCell(g, 4, false);
+  E.tapCell(g, 0, true);
+  const r = E.tapCell(g, 4, false);
+  assert.strictEqual(r.kind, 'won');
+  assert.strictEqual(g.flags, 1);
+  assert.strictEqual(g.revealedCount, 8);
+  assert.deepStrictEqual(r.autoFlagged, []);
+});
+
+test('shared boards: both players start from the identical opening', () => {
+  for (const key of E.LEVEL_ORDER) {
+    const board = E.createBoard(key, { noGuess: true });
+    assert.strictEqual(board.level, key);
+    let mines = 0; for (const m of board.mine) mines += m;
+    assert.strictEqual(mines, E.LEVELS[key].mines);
+    const a = E.startBoard(key, JSON.parse(JSON.stringify(board)));
+    const b = E.startBoard(key, JSON.parse(JSON.stringify(board)));
+    assert.ok(a && b);
+    assert.deepStrictEqual(a.cells.map(c => c.idx).sort((x, y) => x - y), b.cells.map(c => c.idx).sort((x, y) => x - y));
+    assert.strictEqual(a.game.mine[board.opening], 0);
+    assert.strictEqual(a.game.revealed[a.opening], 1);
+    assert.strictEqual(a.cells.length >= 9, true);
+    assert.strictEqual(a.game.revealedCount, a.cells.length);
+    assert.strictEqual(E.startBoard(key, { ...board, mine: board.mine.map((v, i) => i === board.opening ? 1 : v) }), null);
+    assert.strictEqual(E.startBoard(key, { ...board, rows: 999 }), null);
+  }
+});
+
+test('serialize / deserialize round-trip and validation', () => {
+  const g = E.createGame('intermediate', { noGuess: true });
+  E.tapCell(g, 8 * 16 + 8, false);
+  E.tapCell(g, 0, true);
+  g.elapsed = 42;
+  const o = E.serialize(g);
+  const g2 = E.deserialize(JSON.parse(JSON.stringify(o)));
+  assert.ok(g2);
+  assert.strictEqual(g2.status, 'playing');
+  assert.strictEqual(g2.elapsed, 42);
+  assert.strictEqual(g2.flags, g.flags);
+  assert.deepStrictEqual(Array.from(g2.mine), Array.from(g.mine));
+  assert.deepStrictEqual(Array.from(g2.adj), Array.from(g.adj));
+  assert.deepStrictEqual(Array.from(g2.revealed), Array.from(g.revealed));
+  assert.deepStrictEqual(Array.from(g2.flagged), Array.from(g.flagged));
+  assert.strictEqual(E.deserialize({ level: 'nope' }), null);
+  assert.strictEqual(E.deserialize({ ...o, status: 'won' }), null);
+  const ready = E.createGame('beginner', { noGuess: true });
+  const r2 = E.deserialize(E.serialize(ready));
+  assert.strictEqual(r2.status, 'ready');
+  assert.strictEqual(r2.revealedCount, 0);
+});
+
+test('no-guess boards are solvable and still have the right mine count', () => {
+  for (const key of E.LEVEL_ORDER) {
+    for (let k = 0; k < 12; k++) {
+      const g = E.createGame(key, { noGuess: true });
+      const idx = Math.floor(Math.random() * g.rows * g.cols);
+      E.tapCell(g, idx, false);
+      let mines = 0; for (let i = 0; i < g.mine.length; i++) mines += g.mine[i];
+      assert.strictEqual(mines, g.mines);
+      if (!g.guessFallback) {
+        assert.ok(E.isSolvable(g.rows, g.cols, g.mines, g.mine, g.adj, idx), 'accepted no-guess board must be solvable');
+      }
+    }
+  }
+});
+
+test('race boards: valid, solvable and with a sensible opening size', () => {
+  for (const key of E.LEVEL_ORDER) {
+    let minSize = Infinity, maxSize = 0;
+    for (let k = 0; k < 15; k++) {
+      const board = E.createRaceBoard(key, { noGuess: true });
+      assert.ok(board);
+      const st = E.startBoard(key, board);
+      assert.ok(st);
+      const sz = st.cells.length;
+      if (sz < minSize) minSize = sz;
+      if (sz > maxSize) maxSize = sz;
+      assert.ok(sz >= 9, 'opening flood is at least the 3x3 area');
+      let mines = 0; for (const m of board.mine) mines += m;
+      assert.strictEqual(mines, E.LEVELS[key].mines);
+      if (!board.fallback) assert.ok(E.isSolvable(board.rows, board.cols, board.mines, board.mine, board.adj, board.opening));
+    }
+    console.log(`      ${key}: opening flood size range ${minSize}-${maxSize} of ${E.LEVELS[key].rows * E.LEVELS[key].cols - E.LEVELS[key].mines} safe cells`);
+  }
+});
+
+console.log('\nBenchmark: no-guess generation');
+for (const key of E.LEVEL_ORDER) {
+  const trials = (key === 'master') ? 40 : 60;
+  let fallback = 0, totalMs = 0, maxMs = 0, plainMs = 0;
+  for (let k = 0; k < trials; k++) {
+    const g = E.createGame(key, { noGuess: true });
+    const idx = Math.floor(Math.random() * g.rows * g.cols);
+    const t0 = performance.now();
+    E.tapCell(g, idx, false);
+    const dt = performance.now() - t0;
+    totalMs += dt; if (dt > maxMs) maxMs = dt;
+    if (g.guessFallback) fallback++;
+    const p = E.createGame(key, { noGuess: false });
+    const t1 = performance.now();
+    E.tapCell(p, idx, false);
+    plainMs += performance.now() - t1;
+  }
+  console.log(`  ${key.padEnd(12)} trials=${trials} fallback=${fallback} avg=${(totalMs / trials).toFixed(1)}ms max=${maxMs.toFixed(1)}ms plainAvg=${(plainMs / trials).toFixed(2)}ms`);
+}
+
+console.log('\nDone: ' + passed + ' tests passed');
