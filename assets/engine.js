@@ -65,6 +65,8 @@
       elapsed: 0,
       exploded: -1,
       guessFallback: false,
+      opening: -1,          // apertura segura del tablero compartido (duelo)
+      openingPending: false, // true si la apertura está tapada y se abrirá con el primer destape
     };
   }
 
@@ -360,6 +362,16 @@
       return { kind: 'none' };
     }
     if (flagMode) return toggleFlag(g, idx);
+    if (g.openingPending) {
+      // Apertura tapada: el primer destape abre la zona segura común, toque donde toque.
+      g.openingPending = false;
+      if (g.opening >= 0 && g.opening < n) {
+        if (g.flagged[g.opening]) { g.flagged[g.opening] = 0; g.flags--; }
+        const cells = flood(g, [g.opening]);
+        if (isCleared(g)) return makeWin(g, cells);
+        return { kind: 'reveal', cells: cells, opening: true };
+      }
+    }
     if (g.flagged[idx]) return { kind: 'blocked', idx: idx };
     if (g.status === 'ready') placeMines(g, idx);
     if (g.mine[idx]) return makeLoss(g, idx);
@@ -383,14 +395,17 @@
     return {
       level: g.level, rows: g.rows, cols: g.cols, mines: g.mines, opening: opening,
       noGuess: !!g.noGuess, fallback: !!g.guessFallback,
+      hideOpening: !!(opts && opts.hideOpening),
       mine: Array.from(g.mine), adj: Array.from(g.adj),
     };
   }
 
   // Duel board generator: random opening whose automatic flood is neither too small nor huge,
   // so every round starts with a different, fair opening and plenty of field left to clear.
+  // Con opts.hideOpening la apertura existe igual, pero empieza tapada hasta el primer destape.
   function createRaceBoard(levelKey, opts) {
     opts = opts || {};
+    const hideOpening = !!opts.hideOpening;
     const lv = LEVELS[levelKey]; if (!lv) return null;
     const n = lv.rows * lv.cols;
     const maxOpenByLevel = { beginner: 28, intermediate: 40, advanced: 48, expert: 56, master: 64 };
@@ -405,11 +420,13 @@
       const st = startBoard(levelKey, b);
       if (!st) continue;
       const size = st.cells.length;
-      if (size >= minOpen && size <= maxOpen) return b;
+      if (size >= minOpen && size <= maxOpen) { b.hideOpening = hideOpening; return b; }
       const dist = Math.abs(size - mid);
       if (dist < bestDist) { bestDist = dist; best = b; }
     }
-    return best || createBoard(levelKey, { noGuess: opts.noGuess });
+    const out = best || createBoard(levelKey, { noGuess: opts.noGuess });
+    out.hideOpening = hideOpening;
+    return out;
   }
 
   /* ---------- reto diario (tablero determinista a partir de la fecha) ---------- */
@@ -589,6 +606,11 @@
     g.adj.set(board.adj);
     if (g.mine[opening]) return null;
     g.status = 'playing';
+    g.opening = opening;
+    if (board.hideOpening) {
+      g.openingPending = true;
+      return { game: g, cells: [], opening: opening };
+    }
     const cells = flood(g, [opening]);
     return { game: g, cells: cells, opening: opening };
   }
@@ -605,6 +627,8 @@
       revealedCount: g.revealedCount | 0,
       exploded: g.exploded | 0,
       guessFallback: !!g.guessFallback,
+      opening: g.opening | 0,
+      openingPending: !!g.openingPending,
       mine: Array.from(g.mine),
       adj: Array.from(g.adj),
       revealed: Array.from(g.revealed),
@@ -634,7 +658,9 @@
     g.flags = Number(o.flags) | 0;
     g.revealedCount = Number(o.revealedCount) | 0;
     g.guessFallback = !!o.guessFallback;
-    if (g.status === 'ready') { g.mine.fill(0); g.adj.fill(0); g.flagged.fill(0); g.revealed.fill(0); g.flags = 0; g.revealedCount = 0; }
+    g.opening = (Number.isInteger(o.opening) && o.opening >= 0 && o.opening < n) ? o.opening : -1;
+    g.openingPending = !!o.openingPending && g.status === 'playing' && g.revealedCount === 0 && g.opening >= 0;
+    if (g.status === 'ready') { g.mine.fill(0); g.adj.fill(0); g.flagged.fill(0); g.revealed.fill(0); g.flags = 0; g.revealedCount = 0; g.openingPending = false; }
     return g;
   }
 

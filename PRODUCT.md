@@ -1,4 +1,4 @@
-# Buscaminas — producto (v1.5)
+# Buscaminas — producto (v1.6)
 
 ## Qué es
 Juego de buscaminas web **PWA instalable** pensado para jugar en el móvil (y en el PC). Incluye modo individual (funciona sin conexión una vez cargado), **Reto diario con grupo de amigos** (asíncrono) y **duelo 1v1 online** en tiempo real sobre el mismo tablero.
@@ -15,7 +15,8 @@ Juego de buscaminas web **PWA instalable** pensado para jugar en el móvil (y en
 
 ## Interfaz de juego
 - **HUD compacta** arriba (52 px): menú ☰ · minas restantes · cara (nueva partida) · tiempo · botón de modo bandera. En el reto diario y en la carrera de duelo, ☰ se sustituye por ← (volver/salir) y la cara se desactiva.
-- **Tablero a pantalla completa**: ocupa todo el alto y ancho disponibles; las celdas se dimensionan solas (≥ 20 px en todos los niveles: 39 px en Principiante, 22 px en Intermedio/Avanzado, 20 px en Experto/Maestro).
+- **Tablero a pantalla completa + casillas grandes (ajuste)**: en pantallas táctiles («Casillas grandes» activado por defecto), las casillas nunca bajan de **30 px** mientras se juega (Principiante sigue ajustándose a ~39 px). Si el tablero no cabe, se puede deslizar con el dedo en horizontal y/o vertical y aparece un aviso breve («Desliza el tablero para ver todas las casillas»). En Ajustes se puede desactivar para encajar el tablero entero en pantalla (vista de conjunto). Con el panel de fin abierto el tablero se reajusta para verse completo en la revisión.
+- **Tacto preciso**: además del tamaño, en táctil se ignoran los toques que caen en el borde exterior de una casilla (con aviso visual/sonoro suave) para no descubrir la casilla vecina por error.
 - El **menú ☰** agrupa: selector de campo (5 niveles con tamaño, minas y récord), Reto diario, Duelo 1v1, Estadísticas y Ajustes.
 - Coach flotante solo la primera vez (no ocupa espacio).
 
@@ -30,9 +31,11 @@ Juego de buscaminas web **PWA instalable** pensado para jugar en el móvil (y en
 2. **Reto diario + grupo de amigos (asíncrono)**:
    - Cada día (calendario de `Europe/Madrid`) hay un tablero determinista: Intermedio 16×16 · 40 minas, sin adivinar, apertura fija en el centro con entre 8 y 64 casillas abiertas. Se genera con PRNG sembrado por la fecha (`engine.createDailyBoard(dayKey)`), idéntico en todos los dispositivos.
    - **Un intento puntuable por persona y día.** El reloj arranca con la primera acción; salir al hub lo pausa y se puede continuar (también tras recargar). Al terminar se guarda el resultado local (tiempo, % despejado, victoria/derrota) y se publica en el grupo.
-   - **Grupo**: se crea con un código aleatorio de 4 letras (QR + enlace `?grupo=CODIGO`); los amigos se unen cuando quieran con enlace o código + nombre. Clasificación de hoy en directo (victorias por tiempo; derrotas por % despejado; pendientes al final) y tabla de estadísticas de los últimos 30 días: días jugados, victorias, mejor tiempo, tiempo medio y racha de días seguidos. El historial local (hasta ~30 días) se publica al entrar en un grupo. «Salir del grupo» (doble toque) retira la ficha y los resultados propios del grupo.
+   - **Grupo**: se crea con un código aleatorio de 4 letras (QR + enlace `?grupo=CODIGO`); los amigos se unen cuando quieran con enlace o código + nombre (el nombre es obligatorio, nunca se entra por defecto como «Jugador»). Clasificación de hoy en directo (victorias por tiempo; derrotas por % despejado; pendientes al final) y tabla de estadísticas de los últimos 30 días: días jugados, victorias, mejor tiempo, tiempo medio y racha de días seguidos. El historial local (hasta ~30 días) se publica al entrar en un grupo. «Salir del grupo» (doble toque) retira la ficha y los resultados propios del grupo.
+   - **Una sola identidad por persona**: la pertenencia se guarda en el navegador y se sincroniza entre pestañas; si ya estás en ese grupo no se crea otra ficha. Si entras desde otro navegador/dispositivo y escribes un nombre que ya existe en el grupo, la app pregunta si eres tú para continuar con ese perfil y su historial en vez de duplicarlo. Para volver al grupo: ☰ → Reto diario (el menú muestra `Grupo CODIGO`).
    - Sin grupo también se juega: el hub muestra el resultado de hoy y las estadísticas personales (días, victorias, mejor tiempo, racha).
 3. **Duelo 1v1 online**: el anfitrión crea una sala (código de 4 letras, QR y enlace) eligiendo nivel; el otro se une; cuenta atrás sincronizada; ambos juegan **el mismo tablero** con la misma apertura; barra de progreso del rival en directo; gana quien despeje antes o quien no pise una mina; revancha inmediata con nuevo tablero. El invitado puede recargar y retomar la partida.
+   - **Casillas al empezar (opcional)**: en el lobby el anfitrión elige entre «Zona descubierta» (por defecto: la apertura segura ya está abierta, igual para los dos) y «Tablero tapado» (todo empieza cubierto; el primer destape de cada jugador abre esa misma zona segura, sin riesgo de pisar una mina ni adivinar). La elección se guarda en preferencias, viaja en el tablero de la sala y se mantiene en las revanchas.
 
 ## Fin de partida y revisión (v1.5)
 - Al terminar (solo, reto diario o duelo) **no se tapa el tablero**: el resultado aparece en un panel inferior (`#end-dock`) dentro de la vista de juego; el tablero se recoloca encima (el `ResizeObserver` recalcula las celdas) y se ve entero.

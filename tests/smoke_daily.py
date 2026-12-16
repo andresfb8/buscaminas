@@ -28,7 +28,9 @@ def wait_until(pred, timeout=12, label="", step=0.15):
 
 
 def tap_cell(pg, idx):
-    bb = pg.locator(f'#board .cell[data-i="{idx}"]').bounding_box()
+    cell = pg.locator(f'#board .cell[data-i="{idx}"]')
+    cell.scroll_into_view_if_needed(); time.sleep(0.15)
+    bb = cell.bounding_box()
     pg.touchscreen.tap(bb["x"] + bb["width"] / 2, bb["y"] + bb["height"] / 2)
 
 
@@ -54,7 +56,16 @@ with sync_playwright() as p:
     assert "Intermedio" in meta and "40 minas" in meta
     shot(a, "s01_daily_hub_nogroup.png")
 
-    # --- A crea grupo
+    # --- Pestaña antigua abierta antes de crear el grupo (debe adoptar el grupo al guardarse)
+    stale = A.new_page()
+    stale.goto(BASE + "/?debug=1", wait_until="networkidle"); time.sleep(0.7)
+    stale.locator("#btn-menu").click(); time.sleep(0.4); stale.locator("#menu-daily").click(); time.sleep(0.7)
+    assert stale.evaluate("__bm.daily.group === null")
+
+    # --- A crea grupo (el nombre es obligatorio: no debe entrar como "Jugador" por defecto)
+    assert a.input_value("#daily-name") == ""
+    a.locator("#btn-group-create").click(); time.sleep(0.3)
+    assert "Escribe tu nombre" in a.inner_text("#group-error")
     a.locator("#daily-name").fill("Ana")
     a.locator("#btn-group-create").click()
     wait_until(lambda: a.evaluate("!!(__bm.daily.group && __bm.daily.group.code) && !document.getElementById('daily-group').hidden"), 18, "A crea grupo")
@@ -65,16 +76,35 @@ with sync_playwright() as p:
     assert ("?grupo=" + code) in link, link
     print("grupo creado:", code, "| enlace:", link, "| estado:", a.inner_text("#group-status"))
     shot(a, "s02_daily_group_alone.png")
+    wait_until(lambda: stale.evaluate("!!(__bm.daily.group && __bm.daily.group.code) && !document.getElementById('daily-group').hidden"), 8, "otra pestaña adopta el grupo")
+    assert stale.evaluate("__bm.daily.group.code") == code
+    stale.close()
 
     # --- B se une por enlace de invitación
     bb.goto(BASE + "/?grupo=" + code + "&debug=1", wait_until="networkidle"); time.sleep(0.9)
     assert "Te han invitado al grupo" in bb.inner_text("#group-note")
     assert bb.input_value("#group-code") == code
+    assert bb.input_value("#daily-name") == ""
+    bb.locator("#btn-group-join").click(); time.sleep(0.3)
+    assert "Escribe tu nombre" in bb.inner_text("#group-error")
     bb.locator("#daily-name").fill("Bea"); bb.locator("#btn-group-join").click()
     wait_until(lambda: bb.evaluate("!!__bm.daily.group && !document.getElementById('daily-group').hidden"), 18, "B se une")
     assert "grupo=" not in bb.evaluate("location.search")
     wait_until(lambda: a.evaluate("__bm.dailyLeaderboard(__bm.daily.day).length === 2"), 10, "A ve a Bea")
     print("B dentro | A ve:", a.evaluate("__bm.dailyLeaderboard(__bm.daily.day).map(r => r.name + ':' + (r.result ? 'hecho' : 'pendiente'))"))
+
+    # --- C entra desde otro navegador con el mismo nombre "Ana": ofrece continuar con su perfil, sin duplicar
+    C = ctx(); c = C.new_page()
+    c.on("dialog", lambda d: d.accept())
+    c.goto(BASE + "/?grupo=" + code + "&debug=1", wait_until="networkidle"); time.sleep(0.9)
+    c.locator("#daily-name").fill("Ana"); c.locator("#btn-group-join").click()
+    wait_until(lambda: c.evaluate("!!(__bm.daily.group && __bm.daily.group.code) && !document.getElementById('daily-group').hidden"), 18, "C recupera identidad de Ana")
+    assert c.evaluate("__bm.daily.group.pid") == a.evaluate("__bm.daily.group.pid")
+    assert c.evaluate("__bm.daily.group.name") == "Ana"
+    time.sleep(0.6)
+    assert a.evaluate("__bm.dailyLeaderboard(__bm.daily.day).length === 2"), "no debe crear un miembro duplicado"
+    print("C recupera la identidad de Ana (mismo pid, sin duplicado)")
+    C.close()
 
     # --- A juega el reto (tablero determinista del día)
     a.locator("#btn-daily-play").click(); time.sleep(0.9)
@@ -162,7 +192,7 @@ with sync_playwright() as p:
     a.locator("#btn-menu").click(); time.sleep(0.5)
     sub = a.inner_text("#menu-daily-sub")
     print("menú tras recargar:", sub)
-    assert "Hecho hoy" in sub and "ver clasificación" in sub
+    assert "Grupo " + code in sub and "Hecho hoy" in sub and "ver clasificación" in sub
     a.locator("#menu-daily").click(); time.sleep(0.9)
     wait_until(lambda: a.evaluate("__bm.dailyStats(30).some(s => s.name === 'Bea' && s.days === 1) && __bm.dailyLeaderboard(__bm.daily.day).some(r => r.name === 'Bea' && r.result)"), 14, "A recupera el grupo del broker")
     assert a.evaluate("__bm.daily.group && __bm.daily.group.code") == code

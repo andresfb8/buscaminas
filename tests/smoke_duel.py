@@ -37,6 +37,12 @@ with sync_playwright() as p:
     shot(host, "d00_menu.png")
     host.locator("#menu-duel").click(); time.sleep(0.7)
     shot(host, "d01_lobby.png")
+    print("duel opening options:", host.locator("#duel-opening button").all_inner_texts())
+    assert host.locator("#duel-opening button").count() == 2
+    host.locator('#duel-opening button[data-opening="covered"]').click(); time.sleep(0.25)
+    assert host.evaluate("__bm.prefs.duelOpening") == "covered" and "tapado" in host.inner_text("#duel-opening-hint")
+    host.locator('#duel-opening button[data-opening="shown"]').click(); time.sleep(0.25)
+    assert host.evaluate("__bm.prefs.duelOpening") == "shown"
     host.locator("#duel-name").fill("Andrés")
     host.locator('#duel-levels .level-opt[data-level="master"]').click(); time.sleep(0.3)
     print("duel level selected:", host.evaluate("__bm.prefs.duelLevel"), "| options:", host.locator("#duel-levels .level-opt").count())
@@ -81,7 +87,8 @@ with sync_playwright() as p:
 
     # --- Host reveals a safe cell via touch
     hidx = host.evaluate("""() => { const g = __bm.state.g; for (let i=0;i<g.revealed.length;i++) if (!g.mine[i] && !g.revealed[i]) return i; return -1; }""")
-    cell = host.locator(f'#board .cell[data-i="{hidx}"]'); bb = cell.bounding_box()
+    cell = host.locator(f'#board .cell[data-i="{hidx}"]'); cell.scroll_into_view_if_needed(); time.sleep(0.2)
+    bb = cell.bounding_box()
     host.touchscreen.tap(bb["x"] + bb["width"]/2, bb["y"] + bb["height"]/2)
     time.sleep(0.7)
     print("host after reveal: revealed", host.evaluate("__bm.state.g.revealedCount"), "| pct", host.inner_text("#lane-me-pct"))
@@ -96,7 +103,8 @@ with sync_playwright() as p:
         for (let i=0;i<g.revealed.length;i++) if (!g.mine[i] && !g.revealed[i] && i !== keep) { g.revealed[i]=1; g.revealedCount++; }
         __bm.buildBoard(); return keep; }""")
     time.sleep(0.2)
-    cell = host.locator(f'#board .cell[data-i="{keep}"]'); bb = cell.bounding_box()
+    cell = host.locator(f'#board .cell[data-i="{keep}"]'); cell.scroll_into_view_if_needed(); time.sleep(0.2)
+    bb = cell.bounding_box()
     host.touchscreen.tap(bb["x"] + bb["width"]/2, bb["y"] + bb["height"]/2)
     wait_until(lambda: host.evaluate("!document.getElementById('end-dock').hidden && !document.getElementById('end-result').hidden"), 8, label="host end dock")
     wait_until(lambda: guest.evaluate("!document.getElementById('end-dock').hidden && !document.getElementById('end-result').hidden"), 8, label="guest end dock")
@@ -130,7 +138,8 @@ with sync_playwright() as p:
     time.sleep(0.4)
     # --- Guest hits a mine via touch
     midx = guest.evaluate("""() => { const g = __bm.state.g; for (let i=0;i<g.revealed.length;i++) if (g.mine[i] && !g.flagged[i]) return i; return -1; }""")
-    cell = guest.locator(f'#board .cell[data-i="{midx}"]'); bb = cell.bounding_box()
+    cell = guest.locator(f'#board .cell[data-i="{midx}"]'); cell.scroll_into_view_if_needed(); time.sleep(0.2)
+    bb = cell.bounding_box()
     guest.touchscreen.tap(bb["x"] + bb["width"]/2, bb["y"] + bb["height"]/2)
     wait_until(lambda: guest.evaluate("!document.getElementById('end-dock').hidden && !document.getElementById('end-result').hidden"), 8, label="guest end dock round2")
     wait_until(lambda: host.evaluate("!document.getElementById('end-dock').hidden && !document.getElementById('end-result').hidden"), 8, label="host end dock round2")

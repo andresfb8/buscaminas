@@ -5,6 +5,8 @@
   const E = window.MineEngine;
   const $ = (sel, root) => (root || document).querySelector(sel);
   const $$ = (sel, root) => Array.from((root || document).querySelectorAll(sel));
+  // En pantallas táctiles las casillas grandes son el modo por defecto (se puede cambiar en Ajustes).
+  const COARSE_POINTER = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
 
   const LONG_PRESS_MS = 380;
   const LS_PREFS = 'bm.prefs.v1';
@@ -56,7 +58,7 @@
      ============================================================ */
   const prefs = Object.assign({
     theme: 'system', sound: true, haptics: true, noGuess: true, flagMode: false,
-    level: 'beginner', duelLevel: 'beginner', name: 'Jugador',
+    level: 'beginner', duelLevel: 'beginner', duelOpening: 'shown', bigCells: COARSE_POINTER, name: 'Jugador',
   }, loadJSON(LS_PREFS, {}));
   function savePrefs() { saveJSON(LS_PREFS, prefs); }
 
@@ -200,6 +202,7 @@
     mode: 'solo', race: null, review: null,
     soloBase: 0, soloStart: null,
     resultToken: 0, layoutKey: null, faceMood: 'calm', resizeQueued: false,
+    pannable: false, panHintShown: false, panHintTimer: null,
   };
 
   const duel = {
@@ -315,6 +318,16 @@
     const cur = E.LEVELS[prefs.duelLevel] ? prefs.duelLevel : 'beginner';
     box.innerHTML = E.LEVEL_ORDER.map((k) => '<button class="level-opt" type="button" data-level="' + k + '" aria-pressed="' + (k === cur ? 'true' : 'false') + '">' + levelOptionHTML(k, false) + '</button>').join('');
   }
+  function duelOpeningMode() { return prefs.duelOpening === 'covered' ? 'covered' : 'shown'; }
+  function renderDuelOpening() {
+    const seg = $('#duel-opening'); if (!seg) return;
+    const cur = duelOpeningMode();
+    $$('#duel-opening button[data-opening]').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.opening === cur)));
+    const hint = $('#duel-opening-hint');
+    if (hint) hint.textContent = cur === 'covered'
+      ? 'Empieza todo tapado. Tu primer toque abre la zona segura, igual para los dos y sin riesgo de pisar una mina.'
+      : 'Empieza con una zona segura ya descubierta, la misma para los dos.';
+  }
   function openMenu() {
     renderSoloLevels();
     updateDailyMenuRow();
@@ -340,16 +353,56 @@
     const fitH = Math.floor((availH - gap * (rows + 1)) / rows);
     const cap = cols <= 10 ? 46 : 36;
     let cell = Math.min(fitW, fitH, cap);
+    // Casillas grandes: mínimo 30 px (cómodo para el dedo) mientras se juega; si no caben, el tablero se desliza.
+    // Con el panel de fin abierto se ajusta entero para que el resultado y la revisión se vean completos.
+    const endDock = $('#end-dock');
+    const endOpen = !!(endDock && !endDock.hidden);
+    const big = prefs.bigCells !== false && !endOpen;
+    if (big) cell = Math.max(cell, 30);
     cell = Math.max(12, cell);
     board.style.setProperty('--cols', cols);
     board.style.setProperty('--cell', cell + 'px');
     board.style.setProperty('--gap', gap + 'px');
+    const boardW = cols * cell + (cols + 1) * gap;
+    const boardH = rows * cell + (rows + 1) * gap;
+    board.style.marginLeft = boardW <= availW ? Math.max(0, Math.floor((availW - boardW) / 2)) + 'px' : '0px';
+    board.style.marginTop = boardH <= availH ? Math.max(0, Math.floor((availH - boardH) / 2)) + 'px' : '0px';
+    const pannable = boardW > availW + 1 || boardH > availH + 1;
+    state.pannable = pannable;
+    vp.classList.toggle('is-pannable', pannable);
+    vp.classList.toggle('is-pan-x', boardW > availW + 1);
+    vp.classList.toggle('is-pan-y', boardH > availH + 1);
     state.layoutKey = cols + 'x' + cell;
+    updatePanHint();
   }
   function queueLayout() {
     if (state.resizeQueued) return;
     state.resizeQueued = true;
     requestAnimationFrame(() => { state.resizeQueued = false; layoutBoard(); });
+  }
+  function updatePanHint() {
+    const hint = $('#pan-hint'); if (!hint) return;
+    if (!state.pannable) { hint.classList.remove('show'); return; }
+    if (state.panHintShown) return;
+    state.panHintShown = true;
+    hint.classList.add('show');
+    if (state.panHintTimer) clearTimeout(state.panHintTimer);
+    state.panHintTimer = setTimeout(() => { hint.classList.remove('show'); }, 4200);
+  }
+  function hidePanHint() {
+    const hint = $('#pan-hint'); if (hint) hint.classList.remove('show');
+  }
+  function resetBoardScroll() {
+    const vp = $('#board-viewport'); if (!vp) return;
+    vp.scrollLeft = 0; vp.scrollTop = 0;
+  }
+  function ensureCellVisible(idx) {
+    const vp = $('#board-viewport'), el = state.cellEls[idx]; if (!vp || !el) return;
+    const vr = vp.getBoundingClientRect(), er = el.getBoundingClientRect(), m = 6;
+    if (er.left < vr.left + m) vp.scrollLeft = Math.max(0, vp.scrollLeft - (vr.left + m - er.left));
+    else if (er.right > vr.right - m) vp.scrollLeft += (er.right - (vr.right - m));
+    if (er.top < vr.top + m) vp.scrollTop = Math.max(0, vp.scrollTop - (vr.top + m - er.top));
+    else if (er.bottom > vr.bottom - m) vp.scrollTop += (er.bottom - (vr.bottom - m));
   }
 
   function buildBoard() {
@@ -370,9 +423,11 @@
     board.appendChild(frag);
     state.layoutKey = null;
     for (let i = 0; i < n; i++) paintCell(i);
+    resetBoardScroll();
+    hidePanHint();
     layoutBoard();
+    resetBoardScroll();
     updateHud(false);
-    const vp = $('#board-viewport'); if (vp) vp.scrollLeft = 0;
   }
 
   function paintCell(i) {
@@ -417,6 +472,14 @@
     retrigger(el, 'nudge');
     setTimeout(() => { if (el) el.classList.remove('nudge'); }, 320);
   }
+  // En táctil, un toque pegado al borde o fuera de la casilla no dispara la casilla vecina:
+  // se ignora con un aviso visual para que el jugador vuelva a pulsar en el centro.
+  function touchTapNearEdge(el, x, y) {
+    if (!el) return true;
+    const r = el.getBoundingClientRect();
+    const m = Math.max(2, Math.min(4, Math.round(r.width * 0.07)));
+    return x < r.left + m || x > r.right - m || y < r.top + m || y > r.bottom - m;
+  }
 
   /* ============================================================
      Modos de vista
@@ -447,6 +510,7 @@
     $('#opt-sound').checked = !!prefs.sound;
     $('#opt-haptics').checked = !!prefs.haptics;
     $('#opt-noguess').checked = !!prefs.noGuess;
+    $('#opt-bigcells').checked = prefs.bigCells !== false;
     $$('#theme-seg button').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.themeChoice === prefs.theme)));
   }
 
@@ -798,7 +862,11 @@
     if (el) el.classList.remove('pressing');
     press.active = false; press.idx = -1; press.pid = null; press.timer = null;
     clickGuard.armed = true; clickGuard.at = performance.now();
-    if (!fired) tapIndex(idx);
+    if (!fired) {
+      if (e.pointerType === 'touch' && touchTapNearEdge(el, e.clientX, e.clientY)) {
+        nudgeCell(idx); Sound.nudge(); buzz(8);
+      } else tapIndex(idx);
+    }
     restoreFace();
   }
   function onPointerCancel(e) {
@@ -1137,7 +1205,7 @@
     await cloudConnectRetry();
     const code = await hostPickCode();
     if (!cloud.client || !cloud.client.connected) throw netErr();
-    const board = E.createRaceBoard(level, { noGuess: prefs.noGuess });
+    const board = E.createRaceBoard(level, { noGuess: prefs.noGuess, hideOpening: duelOpeningMode() === 'covered' });
     const now = Date.now();
     const room = {
       code: code, level: level, board: board, round: 1, rev: 1,
@@ -1417,6 +1485,7 @@
     duel.race = null; state.race = null;
     setAppMode('duel-lobby');
     renderDuelLevels();
+    renderDuelOpening();
     const nameEl = $('#duel-name'); if (nameEl) nameEl.value = prefs.name || 'Jugador';
     const err = $('#join-error'); if (err) err.hidden = true;
     const codeEl = $('#join-code');
@@ -1480,7 +1549,7 @@
       codeEl.innerHTML = room.code.split('').map((ch, i) => '<span style="--d:' + (i * 70) + 'ms">' + ch + '</span>').join('');
     }
     const lv = E.LEVELS[room.level];
-    $('#room-level-chip').textContent = lv.name + ' · ' + lv.mines + ' minas';
+    $('#room-level-chip').textContent = lv.name + ' · ' + lv.mines + ' minas' + (room.board && room.board.hideOpening ? ' · Tapado' : '');
     const basePath = location.pathname.replace(/index\.html$/, '').replace(/\/?$/, '/');
     const joinUrl = location.origin + basePath + '?sala=' + room.code;
     $('#room-link').textContent = joinUrl.replace(/^https?:\/\//, '');
@@ -1649,6 +1718,7 @@
         stopCountdown();
         Sound.go(); buzz(28);
         updateClock();
+        state.panHintShown = false; updatePanHint();
       }
       return;
     }
@@ -1658,7 +1728,9 @@
       const numEl = $('#countdown-num'), subEl = $('#countdown-sub');
       numEl.textContent = String(count);
       numEl.classList.remove('go', 'pop'); void numEl.offsetWidth; numEl.classList.add('pop');
-      subEl.textContent = count === 3 ? 'Mismo campo para los dos' : (count === 2 ? 'Sin adivinar · gana quien lo despeje antes' : '¡Prepárate!');
+      subEl.textContent = count === 3
+        ? (r.hiddenOpening ? 'Mismo campo · tablero tapado' : 'Mismo campo para los dos')
+        : (count === 2 ? (r.hiddenOpening ? 'Tu primer toque abre la zona segura' : 'Sin adivinar · gana quien lo despeje antes') : '¡Prepárate!');
       Sound.tick(); buzz(12);
     }
   }
@@ -1684,6 +1756,7 @@
     duel.race = {
       round: room.round, startAt: room.startAt, phase: 'wait', finishedLocal: false,
       totalSafe: room.totalSafe, baseCount: baseCount, openingCells: openingCells, frozenAt: null,
+      hiddenOpening: !!(room.board && room.board.hideOpening),
     };
     state.race = duel.race;
     setAppMode('duel-race');
@@ -1701,7 +1774,7 @@
     state.g = started.game;
     state.level = room.level;
     state.resultToken++;
-    duel.race = { round: room.round, startAt: room.startAt, phase: 'done', finishedLocal: false, totalSafe: room.totalSafe, baseCount: started.cells.length, openingCells: null, frozenAt: serverNow() };
+    duel.race = { round: room.round, startAt: room.startAt, phase: 'done', finishedLocal: false, totalSafe: room.totalSafe, baseCount: started.cells.length, openingCells: null, frozenAt: serverNow(), hiddenOpening: !!(room.board && room.board.hideOpening) };
     state.race = duel.race;
     setAppMode('duel-race');
     setFace('calm');
@@ -1731,6 +1804,7 @@
       stopCountdown();
       Sound.go(); buzz(28);
       updateClock();
+      state.panHintShown = false; updatePanHint();
     }
   }
 
@@ -1865,7 +1939,7 @@
     if (btn) btn.disabled = true;
     if (rvBtn) rvBtn.disabled = true;
     try {
-      const board = E.createRaceBoard(room.level, { noGuess: prefs.noGuess });
+      const board = E.createRaceBoard(room.level, { noGuess: prefs.noGuess, hideOpening: !!(room.board && room.board.hideOpening) });
       room.board = board; room.round++; resetRound(room);
       room.status = 'countdown'; room.startAt = Date.now() + 3800;
       bumpHost();
@@ -1969,8 +2043,12 @@
   let dailyStore = loadJSON(LS_DAILY, null);
   if (!dailyStore || typeof dailyStore !== 'object') dailyStore = blankDailyStore();
   if (!dailyStore.history || typeof dailyStore.history !== 'object') dailyStore.history = {};
-  let savedGroup = loadJSON(LS_GROUP, null);
-  if (!savedGroup || typeof savedGroup !== 'object' || !/^[A-Z]{4}$/.test(savedGroup.code || '') || !savedGroup.pid) savedGroup = null;
+  function loadSavedGroup() {
+    const sg = loadJSON(LS_GROUP, null);
+    if (!sg || typeof sg !== 'object' || !/^[A-Z]{4}$/.test(sg.code || '') || !sg.pid) return null;
+    return { code: sg.code, pid: String(sg.pid), name: cleanName(sg.name, 'Jugador'), joinedAt: Number(sg.joinedAt) || 0, seenAt: Number(sg.seenAt) || 0 };
+  }
+  let savedGroup = loadSavedGroup();
 
   const daily = {
     day: null,            // día que se está mostrando en el hub
@@ -2237,6 +2315,44 @@
   }
 
   // ---------- grupo: crear / unirse / salir ----------
+  function groupNameFromInput() {
+    const nameEl = $('#daily-name');
+    const v = (nameEl && nameEl.value ? nameEl.value : '').trim().replace(/\s+/g, ' ').slice(0, 16);
+    return cleanName(v, '');
+  }
+  // Relee el grupo guardado (por si otra pestaña/dispositivo lo cambió) y adopta su identidad.
+  function adoptGroup(grp) {
+    unsubscribeGroupTopics();
+    daily.group = grp;
+    savedGroup = grp;
+    daily.members.clear(); daily.results.clear();
+    daily.connected = false; daily.syncing = false; daily.lastTry = 0;
+    if (daily.inviteCode) daily.inviteCode = null;
+  }
+  function reconcileGroupFromStorage(force) {
+    const stored = loadSavedGroup();
+    if (stored) {
+      if (!daily.group || daily.group.code !== stored.code || daily.group.pid !== stored.pid) {
+        adoptGroup(stored);
+        return true;
+      }
+      return false;
+    }
+    if (force && daily.group) { adoptGroup(null); return true; }
+    return false;
+  }
+  // Si la app ya está en un grupo, muestra su panel en vez de permitir crear/unirse a otro.
+  function resumeExistingGroup() {
+    if (!daily.group) return false;
+    cleanGroupInviteUrl();
+    if (state.mode === 'daily-hub') {
+      renderDailyHub();
+      if (!daily.connected || daily.subscribedCode !== daily.group.code) openGroupSync();
+    }
+    toast('Ya estás en el grupo ' + daily.group.code + '.');
+    return true;
+  }
+
   async function openGroupSync() {
     const grp = daily.group; if (!grp || daily.syncing) return;
     daily.syncing = true; daily.lastTry = Date.now();
@@ -2263,9 +2379,16 @@
   async function createGroup() {
     const btn = $('#btn-group-create'); if (btn.disabled) return;
     const nameEl = $('#daily-name');
-    const name = cleanName(nameEl && nameEl.value, 'Jugador');
     const err = $('#group-error'), note = $('#group-note');
     if (err) err.hidden = true;
+    if (!daily.group) reconcileGroupFromStorage(false);
+    if (resumeExistingGroup()) return;
+    const name = groupNameFromInput();
+    if (!name) {
+      if (err) { err.textContent = 'Escribe tu nombre para crear el grupo.'; err.hidden = false; }
+      if (nameEl) { shakeEl(nameEl); nameEl.focus(); }
+      return;
+    }
     btn.disabled = true; busy(btn, 'Creando grupo…');
     try {
       await cloudConnectRetry();
@@ -2293,26 +2416,52 @@
 
   async function joinGroup() {
     const btn = $('#btn-group-join'); if (btn.disabled) return;
-    const codeEl = $('#group-code'), err = $('#group-error'), note = $('#group-note');
+    const codeEl = $('#group-code'), err = $('#group-error'), note = $('#group-note'), nameEl = $('#daily-name');
     const code = (codeEl.value || '').trim().toUpperCase();
     if (err) err.hidden = true;
     if (!/^[A-Z]{4}$/.test(code)) {
       if (err) { err.textContent = 'El código tiene 4 letras.'; err.hidden = false; }
       shakeEl(codeEl); codeEl.focus(); return;
     }
-    const nameEl = $('#daily-name');
-    const name = cleanName(nameEl && nameEl.value, 'Jugador');
+    // Si ya se está en un grupo (o se entró desde otra pestaña), no se crea otra identidad.
+    if (!daily.group) reconcileGroupFromStorage(false);
+    if (daily.group) {
+      if (daily.group.code === code) { if (note) note.hidden = true; resumeExistingGroup(); return; }
+      if (err) { err.textContent = 'Ya estás en el grupo ' + daily.group.code + '. Sal del grupo para unirte a otro.'; err.hidden = false; }
+      return;
+    }
+    const name = groupNameFromInput();
+    if (!name) {
+      if (err) { err.textContent = 'Escribe tu nombre para unirte al grupo.'; err.hidden = false; }
+      if (nameEl) { shakeEl(nameEl); nameEl.focus(); }
+      return;
+    }
     btn.disabled = true; busy(btn, 'Entrando…');
     try {
       await cloudConnectRetry();
-      let found = false;
-      const ok = await probeTopic(gMembersWild(code), (msg, t) => { if (parseMember(topicTail(t), msg)) found = true; }, 950);
+      const existingMembers = [];
+      const ok = await probeTopic(gMembersWild(code), (msg, t) => {
+        const m = parseMember(topicTail(t), msg);
+        if (m) existingMembers.push(m);
+      }, 950);
       if (!ok) throw new Error('No se pudo comprobar el grupo. Inténtalo de nuevo.');
-      if (!found) throw new Error('No existe ningún grupo con ese código. Revisa el código o pide un enlace nuevo.');
+      if (!existingMembers.length) throw new Error('No existe ningún grupo con ese código. Revisa el código o pide un enlace nuevo.');
+      // Si ya hay alguien con ese nombre, ofrecer continuar con ese perfil en vez de duplicarlo.
+      let pid = randId(), joinedAt = Date.now(), finalName = name;
+      const lower = name.toLocaleLowerCase('es');
+      const same = existingMembers.find((m) => m.name.trim().toLocaleLowerCase('es') === lower);
+      if (same) {
+        let reclaim = false;
+        try {
+          reclaim = window.confirm('Ya hay un miembro llamado «' + same.name + '» en el grupo.\n\n¿Eres tú? Acepta para continuar con su perfil e historial, o cancela para entrar con otro nombre.');
+        } catch (e) { reclaim = false; }
+        if (!reclaim) throw new Error('Ese nombre ya está en el grupo. Prueba con otro nombre.');
+        pid = same.pid; joinedAt = same.joinedAt || Date.now(); finalName = same.name;
+      }
       daily.members.clear(); daily.results.clear();
-      const grp = { code: code, pid: randId(), name: name, joinedAt: Date.now() };
+      const grp = { code: code, pid: pid, name: finalName, joinedAt: joinedAt };
       daily.group = grp; savedGroup = grp; saveJSON(LS_GROUP, grp);
-      prefs.name = name; savePrefs();
+      prefs.name = finalName; savePrefs();
       subscribeGroupTopics(code);
       daily.connected = true;
       daily.members.set(grp.pid, { pid: grp.pid, name: grp.name, joinedAt: grp.joinedAt });
@@ -2449,9 +2598,11 @@
   function updateDailyMenuRow() {
     const el = $('#menu-daily-sub'); if (!el) return;
     const day = dailyDayKey(), res = dailyResultFor(day), prog = dailyInProgress(day);
-    if (res) el.textContent = 'Hecho hoy · ' + (res.won ? fmtTime(res.time) : res.pct + '%') + ' · ver clasificación';
-    else if (prog) el.textContent = 'Reto de hoy empezado · continuar';
-    else el.textContent = 'El mismo campo para todos cada día';
+    let txt;
+    if (res) txt = 'Hecho hoy · ' + (res.won ? fmtTime(res.time) : res.pct + '%') + ' · ver clasificación';
+    else if (prog) txt = 'Reto de hoy empezado · continuar';
+    else txt = 'El mismo campo para todos cada día';
+    el.textContent = daily.group ? 'Grupo ' + daily.group.code + ' · ' + txt : txt;
   }
 
   function renderDailyHub() {
@@ -2492,7 +2643,8 @@
     const noGroup = $('#daily-nogroup'), grpEl = $('#daily-group');
     if (!daily.group) {
       noGroup.hidden = false; grpEl.hidden = true;
-      const nameEl = $('#daily-name'); if (nameEl && document.activeElement !== nameEl) nameEl.value = prefs.name || 'Jugador';
+      const nameEl = $('#daily-name');
+      if (nameEl && document.activeElement !== nameEl) nameEl.value = (prefs.name && prefs.name !== 'Jugador') ? prefs.name : '';
       return;
     }
     noGroup.hidden = true; grpEl.hidden = false;
@@ -2584,7 +2736,8 @@
     const noteEl = $('#group-note'), err = $('#group-error'), codeEl = $('#group-code'), nameEl = $('#daily-name');
     if (noteEl) noteEl.hidden = true;
     if (err) err.hidden = true;
-    if (nameEl) nameEl.value = prefs.name || 'Jugador';
+    if (nameEl && document.activeElement !== nameEl) nameEl.value = (prefs.name && prefs.name !== 'Jugador') ? prefs.name : '';
+    if (!daily.group) reconcileGroupFromStorage(false);
     if (daily.group) {
       if (opts.invite && opts.invite !== daily.group.code) {
         toast('Ya estás en el grupo ' + daily.group.code + '. Sal del grupo para unirte a otro.');
@@ -2758,6 +2911,7 @@
     paintReviewBoard(rv);
     Sound.click();
     queueLayout();
+    requestAnimationFrame(() => ensureCellVisible(rv.fatal));
   }
 
   function leaveReview() {
@@ -2888,8 +3042,23 @@
       if (e.detail !== 0 && performance.now() - clickGuard.at < 500) { e.preventDefault(); e.stopPropagation(); }
     }, true);
 
+    // sincroniza la pertenencia a un grupo entre pestañas de la misma app
+    window.addEventListener('storage', (e) => {
+      if (e.key !== LS_GROUP) return;
+      if (!reconcileGroupFromStorage(true)) return;
+      if (state.mode === 'daily-hub') {
+        renderDailyHub();
+        if (daily.group) openGroupSync();
+      }
+    });
+
     // tablero
     const board = $('#board');
+    const vpScroll = $('#board-viewport');
+    if (vpScroll) {
+      vpScroll.addEventListener('scroll', hidePanHint, { passive: true });
+      vpScroll.addEventListener('pointerdown', hidePanHint, { passive: true });
+    }
     board.addEventListener('pointerdown', onPointerDown);
     window.addEventListener('pointerup', onPointerUp);
     window.addEventListener('pointermove', onPointerMove, { passive: true });
@@ -2966,12 +3135,26 @@
       if (state.mode === 'solo' && state.g && state.g.status === 'ready' && state.g.flags === 0) newSoloGame(state.level);
       else toast('Se aplicará a las nuevas partidas');
     });
+    $('#opt-bigcells').addEventListener('change', (e) => {
+      prefs.bigCells = e.target.checked; savePrefs();
+      state.panHintShown = false;
+      state.layoutKey = null;
+      resetBoardScroll();
+      layoutBoard();
+      resetBoardScroll();
+    });
 
     // duelo: lobby
     $('#duel-levels').addEventListener('click', (e) => {
       const b = e.target.closest ? e.target.closest('.level-opt') : null;
       if (!b || !E.LEVELS[b.dataset.level]) return;
       prefs.duelLevel = b.dataset.level; savePrefs(); renderDuelLevels(); Sound.click();
+    });
+    $('#duel-opening').addEventListener('click', (e) => {
+      const b = e.target.closest ? e.target.closest('button[data-opening]') : null;
+      if (!b) return;
+      prefs.duelOpening = b.dataset.opening === 'covered' ? 'covered' : 'shown';
+      savePrefs(); renderDuelOpening(); Sound.click();
     });
     $('#duel-name').addEventListener('change', (e) => {
       const v = (e.target.value || '').trim().replace(/\s+/g, ' ').slice(0, 16);
@@ -3003,7 +3186,8 @@
     });
     $('#daily-name').addEventListener('change', (e) => {
       const v = (e.target.value || '').trim().replace(/\s+/g, ' ').slice(0, 16);
-      prefs.name = v || 'Jugador'; e.target.value = prefs.name; savePrefs();
+      e.target.value = v;
+      if (v && v !== 'Jugador') { prefs.name = v; savePrefs(); }
     });
     $('#btn-copy-group-link').addEventListener('click', async () => {
       const url = $('#btn-copy-group-link').dataset.url || '';

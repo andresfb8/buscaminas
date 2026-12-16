@@ -253,6 +253,7 @@ test('race boards: valid, solvable and with a sensible opening size', () => {
     for (let k = 0; k < 15; k++) {
       const board = E.createRaceBoard(key, { noGuess: true });
       assert.ok(board);
+      assert.strictEqual(board.hideOpening, false);
       const st = E.startBoard(key, board);
       assert.ok(st);
       const sz = st.cells.length;
@@ -264,6 +265,56 @@ test('race boards: valid, solvable and with a sensible opening size', () => {
       if (!board.fallback) assert.ok(E.isSolvable(board.rows, board.cols, board.mines, board.mine, board.adj, board.opening));
     }
     console.log(`      ${key}: opening flood size range ${minSize}-${maxSize} of ${E.LEVELS[key].rows * E.LEVELS[key].cols - E.LEVELS[key].mines} safe cells`);
+  }
+});
+
+test('race boards with hidden opening: start covered and first reveal opens the shared safe zone', () => {
+  for (const key of E.LEVEL_ORDER) {
+    for (let k = 0; k < 4; k++) {
+      const board = E.createRaceBoard(key, { noGuess: true, hideOpening: true });
+      assert.ok(board);
+      assert.strictEqual(board.hideOpening, true);
+      const ref = E.startBoard(key, { ...board, hideOpening: false });
+      assert.ok(ref && ref.cells.length >= 9);
+      const a = E.startBoard(key, JSON.parse(JSON.stringify(board)));
+      const b = E.startBoard(key, JSON.parse(JSON.stringify(board)));
+      assert.ok(a && b);
+      assert.strictEqual(a.game.status, 'playing');
+      assert.strictEqual(a.game.revealedCount, 0);
+      assert.deepStrictEqual(a.cells, []);
+      assert.strictEqual(a.game.openingPending, true);
+      assert.strictEqual(a.game.opening, board.opening);
+      // serializar antes de jugar conserva la apertura pendiente (recarga del invitado)
+      const saved = E.deserialize(JSON.parse(JSON.stringify(E.serialize(a.game))));
+      assert.ok(saved && saved.openingPending && saved.opening === board.opening && saved.revealedCount === 0);
+      // el primer toque, aunque sea sobre una mina, no pierde: abre la zona segura común
+      const safeSet = ref.cells.map(c => c.idx).sort((x, y) => x - y);
+      let mineIdx = -1, outsideIdx = -1;
+      for (let i = 0; i < board.mine.length; i++) {
+        if (board.mine[i] && mineIdx < 0) mineIdx = i;
+        if (!board.mine[i] && safeSet.indexOf(i) === -1 && outsideIdx < 0) outsideIdx = i;
+      }
+      assert.ok(mineIdx >= 0 && outsideIdx >= 0);
+      const r = E.tapCell(a.game, mineIdx, false);
+      assert.ok(r.kind === 'reveal' || r.kind === 'won');
+      assert.strictEqual(a.game.openingPending, false);
+      assert.deepStrictEqual(Array.from(a.game.revealed).map((v, i) => v ? i : -1).filter(i => i >= 0), safeSet);
+      // el rival que toca otra casilla obtiene exactamente la misma apertura
+      const r2 = E.tapCell(b.game, outsideIdx, false);
+      assert.ok(r2.kind === 'reveal' || r2.kind === 'won');
+      assert.deepStrictEqual(Array.from(a.game.revealed), Array.from(b.game.revealed));
+      // poner bandera antes del primer destape no abre la zona ni gasta el primer toque
+      const c = E.startBoard(key, JSON.parse(JSON.stringify(board))).game;
+      const f = E.tapCell(c, mineIdx, true);
+      assert.strictEqual(f.kind, 'flag');
+      assert.strictEqual(c.openingPending, true);
+      assert.strictEqual(c.revealedCount, 0);
+      const r3 = E.tapCell(c, 0, false);
+      assert.ok(r3.kind === 'reveal' || r3.kind === 'won');
+      assert.strictEqual(c.revealedCount, ref.cells.length);
+      // la garantía sin adivinar se mantiene desde la apertura oculta
+      if (!board.fallback) assert.ok(E.isSolvable(board.rows, board.cols, board.mines, board.mine, board.adj, board.opening));
+    }
   }
 });
 

@@ -113,6 +113,7 @@
           <div class="countdown-sub" id="countdown-sub">Mismo campo para los dos</div>
         </div>
         <div class="race-note" id="race-note" hidden></div>
+        <div class="pan-hint" id="pan-hint" aria-hidden="true">Desliza el tablero para ver todas las casillas</div>
       </section>
 
       <!-- Panel de fin de partida: se queda abajo y deja ver el tablero (resultado + revisión) -->
@@ -163,6 +164,15 @@
         <div class="field">
           <span class="field-label" id="duel-levels-label">Dificultad del campo</span>
           <div class="level-grid" id="duel-levels" role="group" aria-labelledby="duel-levels-label"></div>
+        </div>
+
+        <div class="field">
+          <span class="field-label" id="duel-opening-label">Casillas al empezar</span>
+          <div class="seg seg-2" id="duel-opening" role="radiogroup" aria-labelledby="duel-opening-label">
+            <button type="button" role="radio" data-opening="shown" aria-checked="true">Zona descubierta</button>
+            <button type="button" role="radio" data-opening="covered" aria-checked="false">Tablero tapado</button>
+          </div>
+          <p class="field-hint" id="duel-opening-hint"></p>
         </div>
 
         <button id="btn-create" class="btn btn-primary btn-block" type="button">
@@ -259,7 +269,7 @@
           <p class="lobby-note" id="group-note" hidden></p>
           <div class="field">
             <label for="daily-name">Tu nombre</label>
-            <input id="daily-name" type="text" maxlength="16" autocomplete="off" autocapitalize="words" spellcheck="false" value="Jugador" placeholder="Tu nombre">
+            <input id="daily-name" type="text" maxlength="16" autocomplete="off" autocapitalize="words" spellcheck="false" value="" placeholder="Tu nombre">
           </div>
           <button id="btn-group-create" class="btn btn-primary btn-block" type="button">Crear grupo</button>
           <div class="or"><span>o únete con un código</span></div>
@@ -368,11 +378,11 @@
             <span class="menu-row-ico" aria-hidden="true">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7.5h8.5M18.5 7.5H20M4 16.5h2M11.5 16.5H20"/><circle cx="15.5" cy="7.5" r="2.6"/><circle cx="8.5" cy="16.5" r="2.6"/></svg>
             </span>
-            <span class="menu-row-text"><strong>Ajustes</strong><small>Tema, sonido, vibración, sin adivinar</small></span>
+            <span class="menu-row-text"><strong>Ajustes</strong><small>Tema, sonido, vibración, casillas, sin adivinar</small></span>
             <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
           </button>
         </div>
-        <p class="version">Buscaminas · v1.5</p>
+        <p class="version">Buscaminas · v1.6</p>
       </div>
     </div>
 
@@ -419,6 +429,10 @@
           <span><strong>Sin adivinar</strong><small>Los tableros nuevos se generan para resolverse solo con lógica.</small></span>
           <input type="checkbox" class="tgl" id="opt-noguess" role="switch">
         </label>
+        <label class="set-row">
+          <span><strong>Casillas grandes</strong><small>Más cómodas para el dedo. En tableros grandes, desliza para mover el tablero.</small></span>
+          <input type="checkbox" class="tgl" id="opt-bigcells" role="switch">
+        </label>
 
         <div class="howto">
           <h4>Cómo se juega</h4>
@@ -428,7 +442,7 @@
             <li>Toca un <b>número</b> con sus banderas puestas para despejar las casillas de alrededor.</li>
           </ul>
         </div>
-        <p class="version">Buscaminas · v1.5</p>
+        <p class="version">Buscaminas · v1.6</p>
       </div>
     </div>
 

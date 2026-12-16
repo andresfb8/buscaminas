@@ -17,10 +17,11 @@ Una vez cargada, la modalidad individual funciona sin conexión.
 - 5 niveles con escalera suave: Principiante (9×9, 10 minas), Intermedio (16×16, 40), Avanzado (16×22, 62), Experto (18×26, 86) y Maestro (18×30, 110).
 - Tableros **sin adivinar** por defecto (generador con solver de deducción).
 - HUD compacta y tablero a pantalla completa, temas Día/Noche, sonido y vibración.
+- **Casillas grandes en táctil** (mínimo 30 px, con desplazamiento del tablero si no cabe; se puede desactivar en Ajustes) y protección contra toques en el borde de la casilla para no pulsar la vecina.
 - Pulsación larga o botón de bandera, despeje en cadena, estadísticas y récords locales.
 - **Reto diario:** cada día (hora de Madrid) hay un campo Intermedio determinista, igual para todos y sin adivinar. Un intento puntuable al día; el reloj arranca con tu primera jugada y se puede pausar y continuar.
-- **Grupo de amigos (asíncrono):** crea un grupo con código de 4 letras, QR y enlace; cada amigo juega cuando puede y su tiempo aparece en directo en la clasificación de hoy. Estadísticas de los últimos 30 días: días jugados, victorias, mejor tiempo, media y racha.
-- **Duelo 1v1 online:** sala con código, QR y enlace; mismo campo, cuenta atrás sincronizada, progreso en directo y revancha.
+- **Grupo de amigos (asíncrono):** crea un grupo con código de 4 letras, QR y enlace; cada amigo juega cuando puede y su tiempo aparece en directo en la clasificación de hoy. El nombre es obligatorio y, si vuelves a entrar con un nombre que ya existe, la app te reconoce para no duplicar tu ficha. Estadísticas de los últimos 30 días: días jugados, victorias, mejor tiempo, media y racha.
+- **Duelo 1v1 online:** sala con código, QR y enlace; mismo campo, cuenta atrás sincronizada, progreso en directo y revancha. La apertura inicial se puede elegir en el lobby: zona segura ya descubierta (por defecto) o tablero tapado (el primer toque abre la zona segura común).
 - **Fin de partida sin tapar el tablero:** el resultado sale en un panel inferior y deja ver el campo completo (también en duelo, con la comparación de tiempos).
 - **Revisión «¿Qué falló?»:** al perder, muestra la posición anterior al fallo con la mina que pisaste, las casillas que ya eran 100 % seguras y las minas que se podían deducir (o avisa si tocaba arriesgar).
 

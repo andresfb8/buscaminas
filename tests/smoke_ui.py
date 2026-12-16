@@ -34,14 +34,17 @@ with sync_playwright() as p:
     pick_level(pg, "master"); print("master:", metrics(pg)); shot(pg, "q06_master.png")
 
     # first tap center on master (cols 18, rows 30 -> idx 15*18+9 = 279)
-    bb = pg.locator('#board .cell[data-i="279"]').bounding_box()
+    cell = pg.locator('#board .cell[data-i="279"]')
+    cell.scroll_into_view_if_needed(); time.sleep(0.2)
+    bb = cell.bounding_box()
     t0 = time.time(); pg.touchscreen.tap(bb["x"] + bb["width"]/2, bb["y"] + bb["height"]/2); time.sleep(0.7)
     print("master first tap: status", pg.evaluate("__bm.state.g.status"), "| revealed", pg.evaluate("__bm.state.g.revealedCount"), "| fallback", pg.evaluate("__bm.state.g.guessFallback"), "| in", round((time.time()-t0)*1000), "ms")
     time.sleep(1.2); print("timer:", pg.inner_text("#timer")); shot(pg, "q07_master_playing.png")
 
     # long press flag
     idx = pg.evaluate("""() => { const g = __bm.state.g; for (let i=0;i<g.revealed.length;i++) if (!g.revealed[i] && !g.flagged[i]) return i; return -1; }""")
-    cell = pg.locator(f'#board .cell[data-i="{idx}"]'); cbb = cell.bounding_box(); cx, cy = cbb["x"] + cbb["width"]/2, cbb["y"] + cbb["height"]/2
+    cell = pg.locator(f'#board .cell[data-i="{idx}"]'); cell.scroll_into_view_if_needed(); time.sleep(0.2)
+    cbb = cell.bounding_box(); cx, cy = cbb["x"] + cbb["width"]/2, cbb["y"] + cbb["height"]/2
     cdp = ctx.new_cdp_session(pg)
     cdp.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [{"x": cx, "y": cy, "id": 1}]})
     time.sleep(0.5)
@@ -52,7 +55,8 @@ with sync_playwright() as p:
     pg.locator("#flag-mode").click(); time.sleep(0.25)
     print("flag-mode aria-pressed:", pg.get_attribute("#flag-mode", "aria-pressed"))
     idx2 = pg.evaluate("""() => { const g = __bm.state.g; for (let i=0;i<g.revealed.length;i++) if (!g.revealed[i] && !g.flagged[i]) return i; return -1; }""")
-    bb2 = pg.locator(f'#board .cell[data-i="{idx2}"]').bounding_box()
+    cell2 = pg.locator(f'#board .cell[data-i="{idx2}"]'); cell2.scroll_into_view_if_needed(); time.sleep(0.2)
+    bb2 = cell2.bounding_box()
     pg.touchscreen.tap(bb2["x"] + bb2["width"]/2, bb2["y"] + bb2["height"]/2); time.sleep(0.35)
     print("flag-mode tap: flagged =", pg.evaluate(f"__bm.state.g.flagged[{idx2}]"), "| mines hud:", pg.inner_text("#mine-count"))
     shot(pg, "q08_master_flagmode.png")
@@ -64,7 +68,8 @@ with sync_playwright() as p:
         for (let i=0;i<g.revealed.length;i++) if (!g.mine[i] && !g.revealed[i] && i !== keep) { g.revealed[i]=1; g.revealedCount++; }
         __bm.buildBoard(); __bm.updateHud(false); return keep; }""")
     time.sleep(0.25)
-    kbb = pg.locator(f'#board .cell[data-i="{keep}"]').bounding_box()
+    kcell = pg.locator(f'#board .cell[data-i="{keep}"]'); kcell.scroll_into_view_if_needed(); time.sleep(0.2)
+    kbb = kcell.bounding_box()
     pg.touchscreen.tap(kbb["x"] + kbb["width"]/2, kbb["y"] + kbb["height"]/2)
     time.sleep(1.4)
     print("win: status", pg.evaluate("__bm.state.g.status"), "| dock:", pg.evaluate("!document.getElementById('end-dock').hidden"), "| title:", pg.inner_text("#end-title"), "| sub:", pg.inner_text("#end-sub"), "| actions:", pg.inner_text("#end-actions").replace("\n", " | "))
@@ -112,7 +117,8 @@ with sync_playwright() as p:
     pg.keyboard.press("Escape"); time.sleep(0.45)
     pg.locator("#face-btn").click(); time.sleep(0.8)
     pick_level(pg, "expert"); time.sleep(0.2)
-    ebb = pg.locator('#board .cell[data-i="200"]').bounding_box(); pg.touchscreen.tap(ebb["x"]+ebb["width"]/2, ebb["y"]+ebb["height"]/2); time.sleep(0.9)
+    ecell = pg.locator('#board .cell[data-i="200"]'); ecell.scroll_into_view_if_needed(); time.sleep(0.2)
+    ebb = ecell.bounding_box(); pg.touchscreen.tap(ebb["x"]+ebb["width"]/2, ebb["y"]+ebb["height"]/2); time.sleep(0.9)
     shot(pg, "q14_dark_expert_playing.png")
     pg.locator("#btn-menu").click(); time.sleep(0.6); shot(pg, "q15_dark_menu.png")
     pg.keyboard.press("Escape"); time.sleep(0.3)

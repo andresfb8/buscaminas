@@ -1,4 +1,4 @@
-BUSCAMINAS — cómo jugar (v1.5 · PWA online)
+BUSCAMINAS — cómo jugar (v1.6 · PWA online)
 ===========================================
 
 URL DE LA PWA (para cualquier móvil o PC, con internet):
@@ -38,6 +38,16 @@ Toca para descubrir (la primera casilla siempre abre zona segura).
 Toca un número con sus banderas puestas para despejar alrededor.
 "Sin adivinar" (en Ajustes) genera tableros que se resuelven solo con lógica.
 
+CASILLAS GRANDES Y TACTO PRECISO (en Ajustes)
+---------------------------------------------
+- En el móvil, "Casillas grandes" viene activado: las casillas miden como
+  mínimo 30 px (antes 20-22 px en Intermedio o superior). Si el tablero no
+  cabe entero, deslízalo con el dedo; verás un aviso "Desliza el tablero".
+- Si prefieres ver todo el tablero de una vez, desactiva "Casillas grandes"
+  en Ajustes (las casillas se ajustan a la pantalla).
+- Los toques pegados al borde de una casilla se ignoran con un pequeño
+  aviso para evitar descubrir la casilla vecina sin querer.
+
 AL TERMINAR UNA PARTIDA: RESULTADO SIN TAPAR EL TABLERO + "¿QUÉ FALLÓ?"
 ------------------------------------------------------------------------
 - Ya no aparece una ventana que tape el campo: el resultado sale en un
@@ -73,7 +83,8 @@ RETO DIARIO (el mismo campo para todos, cada uno cuando quiera)
 - Grupo de amigos:
   * Uno crea el grupo ("Crear grupo") y comparte el código de 4 letras, el
     QR o el enlace (https://andresfb8.github.io/buscaminas/?grupo=CODIGO).
-  * Los amigos entran con el enlace o con el código + su nombre.
+  * Los amigos entran con el enlace o con el código + su nombre. El nombre
+    es obligatorio: escribe el tuyo antes de pulsar "Unirse" o "Crear grupo".
   * Cada uno juega cuando puede: en cuanto termina, su tiempo aparece en
     directo en la clasificación de hoy de todo el grupo.
   * Clasificación de hoy: victorias ordenadas por tiempo y, si alguien pisa
@@ -86,6 +97,17 @@ RETO DIARIO (el mismo campo para todos, cada uno cuando quiera)
 - Solo cuenta el intento del día: al terminar, el botón desaparece hasta
   mañana. "Salir del grupo" (dos toques) borra tu ficha y tus resultados
   del grupo; tu historial local se conserva.
+- Una sola ficha por persona:
+  * El grupo se recuerda en este navegador (y se comparte entre pestañas):
+    para volver a él, abre ☰ -> "Reto diario"; el menú muestra "Grupo CODIGO".
+  * Si ya estabas en ese grupo, pulsar el enlace de invitación no te vuelve
+    a apuntar: te lleva directamente a tu grupo.
+  * Si entras desde otro navegador/dispositivo y escribes un nombre que ya
+    existe en el grupo, la app pregunta "¿Eres tú?" para continuar con ese
+    perfil y su historial en lugar de crear un miembro duplicado.
+  * Si te sobra una ficha duplicada (por ejemplo "Jugador"), entra desde el
+    navegador donde se creó y pulsa "Salir del grupo" (dos toques): se
+    borra solo esa ficha y sus resultados.
 
 DUELO 1v1 ONLINE (mismo campo para los dos, en directo)
 -------------------------------------------------------
@@ -96,6 +118,12 @@ DUELO 1v1 ONLINE (mismo campo para los dos, en directo)
 - Móvil A: "Empezar duelo". Cuenta atrás 3-2-1 y... ¡a despejar!
 - Gana quien despeje el campo antes o quien no pise una mina.
 - Al terminar: "Revancha" (nuevo tablero) o "Salir".
+- "Casillas al empezar" (en el lobby, al crear la sala):
+  * "Zona descubierta" (por defecto): el duelo empieza con la zona segura
+    ya abierta, la misma para los dos.
+  * "Tablero tapado": empieza todo cubierto; el primer toque de cada
+    jugador abre esa misma zona segura, sin riesgo de pisar una mina.
+    La opción se mantiene en las revanchas de esa sala.
 
 CÓMO FUNCIONA POR DENTRO (sin servidor propio)
 ----------------------------------------------
@@ -116,7 +144,7 @@ SERVIDOR LOCAL EN ESTE PC (opcional, para abrir el juego en casa)
 La tarea programada "Buscaminas Server" sigue disponible:
   - En este PC:   http://localhost:8080   (acceso directo "Buscaminas" del Escritorio)
   - En el móvil:  http://192.168.1.4:8080  (misma Wi-Fi)
-  - El servidor local sirve la misma app v1.5 (duelo y reto diario también van por internet).
+  - El servidor local sirve la misma app v1.6 (duelo y reto diario también van por internet).
   - Si no responde: doble clic en iniciar_servidor.bat (o Programador de tareas
     -> "Buscaminas Server" -> Ejecutar). Registro: server.log
 
