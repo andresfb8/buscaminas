@@ -1,4 +1,4 @@
-BUSCAMINAS — cómo jugar (v1.7 · PWA online)
+BUSCAMINAS — cómo jugar (v1.7.1 · PWA online)
 ===========================================
 
 URL DE LA PWA (para cualquier móvil o PC, con internet):
@@ -41,11 +41,11 @@ Toca un número con sus banderas puestas para despejar alrededor.
 LUPA TÁCTIL Y TACTO PRECISO (en Ajustes)
 ----------------------------------------
 - El tablero siempre cabe entero en la pantalla, sin scroll.
-- En el móvil, "Lupa al pulsar" viene activado: al apoyar el dedo aparece
-  una lupa con las casillas de alrededor y la casilla seleccionada marcada.
-  Si no es la que querías, desliza el dedo sin levantar hasta la correcta y
-  suelta: se juega la casilla resaltada. Mantén pulsado para marcar bandera
-  (la lupa también ayuda a elegir). Se puede desactivar en Ajustes.
+- "Lupa al pulsar" está desactivada por defecto; si la quieres, actívala en
+  Ajustes: al apoyar el dedo aparece una lupa con las casillas de alrededor
+  y la casilla seleccionada marcada. Si no es la que querías, desliza el
+  dedo sin levantar hasta la correcta y suelta: se juega la casilla
+  resaltada. Mantén pulsado para marcar bandera (la lupa también ayuda).
 - Los toques pegados al borde de una casilla o en el hueco entre casillas
   se ignoran con un pequeño aviso para evitar descubrir la casilla vecina.
 
@@ -145,7 +145,7 @@ SERVIDOR LOCAL EN ESTE PC (opcional, para abrir el juego en casa)
 La tarea programada "Buscaminas Server" sigue disponible:
   - En este PC:   http://localhost:8080   (acceso directo "Buscaminas" del Escritorio)
   - En el móvil:  http://192.168.1.4:8080  (misma Wi-Fi)
-  - El servidor local sirve la misma app v1.7 (duelo y reto diario también van por internet).
+  - El servidor local sirve la misma app v1.7.1 (duelo y reto diario también van por internet).
   - Si no responde: doble clic en iniciar_servidor.bat (o Programador de tareas
     -> "Buscaminas Server" -> Ejecutar). Registro: server.log
 

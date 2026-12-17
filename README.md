@@ -17,7 +17,7 @@ Una vez cargada, la modalidad individual funciona sin conexión.
 - 5 niveles con escalera suave: Principiante (9×9, 10 minas), Intermedio (16×16, 40), Avanzado (16×22, 62), Experto (18×26, 86) y Maestro (18×30, 110).
 - Tableros **sin adivinar** por defecto (generador con solver de deducción).
 - HUD compacta y tablero a pantalla completa, temas Día/Noche, sonido y vibración.
-- **Tacto preciso sin scroll:** el tablero siempre cabe entero; en táctil hay **lupa al pulsar** (se puede deslizar el dedo para corregir la casilla antes de soltar; desactivable en Ajustes) y se ignoran los toques en el borde o hueco entre casillas para no pulsar la vecina.
+- **Tacto preciso sin scroll:** el tablero siempre cabe entero; en táctil hay **lupa al pulsar** opcional (desactivada por defecto, se activa en Ajustes; permite deslizar el dedo para corregir la casilla antes de soltar) y se ignoran los toques en el borde o hueco entre casillas para no pulsar la vecina.
 - Pulsación larga o botón de bandera, despeje en cadena, estadísticas y récords locales.
 - **Reto diario:** cada día (hora de Madrid) hay un campo Intermedio determinista, igual para todos y sin adivinar. Un intento puntuable al día; el reloj arranca con tu primera jugada y se puede pausar y continuar.
 - **Grupo de amigos (asíncrono):** crea un grupo con código de 4 letras, QR y enlace; cada amigo juega cuando puede y su tiempo aparece en directo en la clasificación de hoy. El nombre es obligatorio y, si vuelves a entrar con un nombre que ya existe, la app te reconoce para no duplicar tu ficha. Estadísticas de los últimos 30 días: días jugados, victorias, mejor tiempo, media y racha.

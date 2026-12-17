@@ -1,6 +1,6 @@
 /* Service worker de Buscaminas: cachea el shell para jugar sin conexión (se registra en HTTPS o localhost).
    Usa rutas relativas a su propio ámbito para funcionar igual en la raíz que en /buscaminas/. */
-const CACHE = 'buscaminas-v6';
+const CACHE = 'buscaminas-v7';
 const SCOPE = self.registration.scope;
 const INDEX_URL = new URL('./index.html', SCOPE).href;
 const ASSETS = [

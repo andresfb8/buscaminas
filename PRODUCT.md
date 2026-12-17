@@ -1,4 +1,4 @@
-# Buscaminas — producto (v1.7)
+# Buscaminas — producto (v1.7.1)
 
 ## Qué es
 Juego de buscaminas web **PWA instalable** pensado para jugar en el móvil (y en el PC). Incluye modo individual (funciona sin conexión una vez cargado), **Reto diario con grupo de amigos** (asíncrono) y **duelo 1v1 online** en tiempo real sobre el mismo tablero.
@@ -17,7 +17,7 @@ Juego de buscaminas web **PWA instalable** pensado para jugar en el móvil (y en
 - **HUD compacta** arriba (52 px): menú ☰ · minas restantes · cara (nueva partida) · tiempo · botón de modo bandera. En el reto diario y en la carrera de duelo, ☰ se sustituye por ← (volver/salir) y la cara se desactiva.
 - **Tablero a pantalla completa, siempre entero**: las casillas se dimensionan solas para caber en pantalla sin scroll (≥ 20 px en todos los niveles: 39 px en Principiante, 22 px en Intermedio/Avanzado, 20 px en Experto/Maestro). El tablero nunca obliga a desplazarse.
 - **Tacto preciso sin scroll (táctil)**:
-  - **Lupa al pulsar** (activada por defecto en táctil, se puede desactivar en Ajustes): al apoyar el dedo aparece una lupa con la zona de 3×3 alrededor de la casilla seleccionada; deslizando el dedo sin levantar se puede corregir la casilla elegida y al soltar se juega la resaltada. Sirve para descubrir, marcar con pulsación larga o despejar números.
+  - **Lupa al pulsar** (desactivada por defecto; se activa quien quiera en Ajustes): al apoyar el dedo aparece una lupa con la zona de 3×3 alrededor de la casilla seleccionada; deslizando el dedo sin levantar se puede corregir la casilla elegida y al soltar se juega la resaltada. Sirve para descubrir, marcar con pulsación larga o despejar números.
   - Los toques pegados al borde exterior o fuera de una casilla se ignoran con un aviso visual/sonoro suave para no descubrir la casilla vecina por error.
 - El **menú ☰** agrupa: selector de campo (5 niveles con tamaño, minas y récord), Reto diario, Duelo 1v1, Estadísticas y Ajustes.
 - Coach flotante solo la primera vez (no ocupa espacio).

@@ -5,8 +5,6 @@
   const E = window.MineEngine;
   const $ = (sel, root) => (root || document).querySelector(sel);
   const $$ = (sel, root) => Array.from((root || document).querySelectorAll(sel));
-  // En pantallas táctiles las casillas grandes son el modo por defecto (se puede cambiar en Ajustes).
-  const COARSE_POINTER = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
 
   const LONG_PRESS_MS = 380;
   const LS_PREFS = 'bm.prefs.v1';
@@ -56,10 +54,14 @@
   /* ============================================================
      Preferencias, estadísticas y partidas guardadas
      ============================================================ */
+  const storedPrefs = loadJSON(LS_PREFS, {}) || {};
+  // La lupa queda desactivada por defecto; descarta el valor activado automáticamente en versiones anteriores.
+  if (storedPrefs.prefsVer !== 2) delete storedPrefs.tapLoupe;
   const prefs = Object.assign({
     theme: 'system', sound: true, haptics: true, noGuess: true, flagMode: false,
-    level: 'beginner', duelLevel: 'beginner', duelOpening: 'shown', tapLoupe: COARSE_POINTER, name: 'Jugador',
-  }, loadJSON(LS_PREFS, {}));
+    level: 'beginner', duelLevel: 'beginner', duelOpening: 'shown', tapLoupe: false, prefsVer: 2, name: 'Jugador',
+  }, storedPrefs);
+  prefs.prefsVer = 2;
   function savePrefs() { saveJSON(LS_PREFS, prefs); }
 
   const blankStats = () => ({ played: 0, won: 0, streak: 0, bestStreak: 0, best: null });
@@ -468,7 +470,7 @@
     $('#opt-sound').checked = !!prefs.sound;
     $('#opt-haptics').checked = !!prefs.haptics;
     $('#opt-noguess').checked = !!prefs.noGuess;
-    $('#opt-loupe').checked = prefs.tapLoupe !== false;
+    $('#opt-loupe').checked = !!prefs.tapLoupe;
     $$('#theme-seg button').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.themeChoice === prefs.theme)));
   }
 
