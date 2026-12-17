@@ -348,6 +348,27 @@ test('daily boards: same day → same board, valid, solvable and with a bounded 
   assert.deepStrictEqual(Array.from(s1.game.revealed), Array.from(s2.game.revealed));
 });
 
+test('daily boards for every level: deterministic, valid and solvable', () => {
+  const day = '2026-12-17';
+  for (const key of E.LEVEL_ORDER) {
+    const a = E.createDailyBoard(day, { level: key }), b = E.createDailyBoard(day, { level: key });
+    assert.strictEqual(a.level, key);
+    assert.deepStrictEqual(a.mine, b.mine);
+    assert.deepStrictEqual(a.adj, b.adj);
+    assert.strictEqual(a.opening, b.opening);
+    assert.strictEqual(a.solvable, true, key + ' debe ser resoluble');
+    const lv = E.LEVELS[key];
+    assert.deepStrictEqual([a.rows, a.cols, a.mines], [lv.rows, lv.cols, lv.mines]);
+    let mines = 0; for (const m of a.mine) mines += m;
+    assert.strictEqual(mines, lv.mines);
+    assert.strictEqual(a.mine[a.opening], 0);
+    assert.ok(E.isSolvable(a.rows, a.cols, a.mines, a.mine, a.adj, a.opening));
+    const st = E.startBoard(a.level, JSON.parse(JSON.stringify(a)));
+    assert.ok(st && st.game.status === 'playing');
+    assert.ok(st.cells.length >= 8 && st.cells.length <= 64);
+  }
+});
+
 test('analyzePosition: jugadas inmediatas deducibles desde la apertura e ignora banderas incorrectas', () => {
   const board = E.createDailyBoard('2026-12-16');
   const g = E.startBoard(board.level, board).game;

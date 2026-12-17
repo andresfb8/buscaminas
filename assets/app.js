@@ -59,7 +59,7 @@
   if (storedPrefs.prefsVer !== 2) delete storedPrefs.tapLoupe;
   const prefs = Object.assign({
     theme: 'system', sound: true, haptics: true, noGuess: true, flagMode: false,
-    level: 'beginner', duelLevel: 'beginner', duelOpening: 'shown', tapLoupe: false, prefsVer: 2, name: 'Jugador',
+    level: 'beginner', duelLevel: 'beginner', groupLevel: 'intermediate', duelOpening: 'shown', tapLoupe: false, prefsVer: 2, name: 'Jugador',
   }, storedPrefs);
   prefs.prefsVer = 2;
   function savePrefs() { saveJSON(LS_PREFS, prefs); }
@@ -317,6 +317,11 @@
   function renderDuelLevels() {
     const box = $('#duel-levels'); if (!box) return;
     const cur = E.LEVELS[prefs.duelLevel] ? prefs.duelLevel : 'beginner';
+    box.innerHTML = E.LEVEL_ORDER.map((k) => '<button class="level-opt" type="button" data-level="' + k + '" aria-pressed="' + (k === cur ? 'true' : 'false') + '">' + levelOptionHTML(k, false) + '</button>').join('');
+  }
+  function renderGroupLevels() {
+    const box = $('#group-levels'); if (!box) return;
+    const cur = groupLevelChoice();
     box.innerHTML = E.LEVEL_ORDER.map((k) => '<button class="level-opt" type="button" data-level="' + k + '" aria-pressed="' + (k === cur ? 'true' : 'false') + '">' + levelOptionHTML(k, false) + '</button>').join('');
   }
   function duelOpeningMode() { return prefs.duelOpening === 'covered' ? 'covered' : 'shown'; }
@@ -2088,6 +2093,10 @@
   const GROUP_RESULT_TTL = 35 * 24 * 3600;   // y cada resultado 35 días (estadísticas de 30)
   const GROUP_STATS_DAYS = 30;
 
+  function normalizeLevel(k) { return E.LEVELS[k] ? k : E.DAILY_LEVEL; }
+  function groupLevelChoice() { return E.LEVELS[prefs.groupLevel] ? prefs.groupLevel : E.DAILY_LEVEL; }
+  function resultLevel(r) { return r && E.LEVELS[r.level] ? r.level : E.DAILY_LEVEL; }
+
   const blankDailyStore = () => ({ v: 1, history: {}, state: null });
   let dailyStore = loadJSON(LS_DAILY, null);
   if (!dailyStore || typeof dailyStore !== 'object') dailyStore = blankDailyStore();
@@ -2095,14 +2104,14 @@
   function loadSavedGroup() {
     const sg = loadJSON(LS_GROUP, null);
     if (!sg || typeof sg !== 'object' || !/^[A-Z]{4}$/.test(sg.code || '') || !sg.pid) return null;
-    return { code: sg.code, pid: String(sg.pid), name: cleanName(sg.name, 'Jugador'), joinedAt: Number(sg.joinedAt) || 0, seenAt: Number(sg.seenAt) || 0 };
+    return { code: sg.code, pid: String(sg.pid), name: cleanName(sg.name, 'Jugador'), joinedAt: Number(sg.joinedAt) || 0, seenAt: Number(sg.seenAt) || 0, level: normalizeLevel(sg.level) };
   }
   let savedGroup = loadSavedGroup();
 
   const daily = {
     day: null,            // día que se está mostrando en el hub
     hubTimer: null,       // reloj del hub: cuenta atrás + reintento de conexión
-    group: savedGroup ? { code: savedGroup.code, pid: savedGroup.pid, name: savedGroup.name || 'Jugador', joinedAt: savedGroup.joinedAt || 0 } : null,
+    group: savedGroup ? { code: savedGroup.code, pid: savedGroup.pid, name: savedGroup.name || 'Jugador', joinedAt: savedGroup.joinedAt || 0, level: savedGroup.level } : null,
     connected: false,
     syncing: false,
     lastTry: 0,
@@ -2150,10 +2159,18 @@
       return 'Hoy, ' + s;
     } catch (e) { return 'Hoy'; }
   }
-  function dailyResultFor(day) { return dailyStore.history[day] || null; }
+  // Dificultad del reto diario: la del grupo si estás en uno; si no, Intermedio.
+  function dailyLevelKey() { return daily.group ? normalizeLevel(daily.group.level) : E.DAILY_LEVEL; }
+  function dailyResultFor(day) {
+    const r = dailyStore.history[day] || null;
+    if (!r) return null;
+    return resultLevel(r) === dailyLevelKey() ? r : null;
+  }
   function dailyInProgress(day) {
     const st = dailyStore.state;
-    return st && st.day === day && st.game ? st.game : null;
+    if (!st || st.day !== day || !st.game) return null;
+    const stLevel = normalizeLevel(st.level || (st.game && st.game.level));
+    return stLevel === dailyLevelKey() ? st.game : null;
   }
 
   // ---------- estado local del intento diario ----------
@@ -2162,7 +2179,7 @@
     const g = state.g;
     if (g.status !== 'playing') return;
     if (state.soloStart != null) g.elapsed = Math.min(359999, state.soloBase + Math.floor((Date.now() - state.soloStart) / 1000));
-    dailyStore.state = { day: dailyDayKey(), game: E.serialize(g) };
+    dailyStore.state = { day: dailyDayKey(), level: normalizeLevel(g.level), game: E.serialize(g) };
     saveDailyStore();
   }
   function pauseDailyTimer() {
@@ -2176,20 +2193,20 @@
   }
 
   function startDailyAttempt() {
-    const day = dailyDayKey();
+    const day = dailyDayKey(), levelKey = dailyLevelKey();
     if (dailyResultFor(day)) { openDailyHub(); return; }   // ya jugado hoy: no hay segundo intento puntuable
     const saved = dailyInProgress(day);
     let g = null, openingCells = null, resumed = false;
     if (saved) {
       const cand = E.deserialize(saved);
-      if (cand && cand.level === E.DAILY_LEVEL && cand.status === 'playing') { g = cand; resumed = true; }
+      if (cand && cand.level === levelKey && cand.status === 'playing') { g = cand; resumed = true; }
     }
     if (!g) {
-      const board = E.createDailyBoard(day);
+      const board = E.createDailyBoard(day, { level: levelKey });
       const started = E.startBoard(board.level, board);
       if (!started) { toast('No se pudo cargar el reto de hoy.'); return; }
       g = started.game; openingCells = started.cells;
-      dailyStore.state = { day: day, game: E.serialize(g) };
+      dailyStore.state = { day: day, level: levelKey, game: E.serialize(g) };
       saveDailyStore();
     }
     state.resultToken++;
@@ -2217,7 +2234,8 @@
     const total = g.rows * g.cols - g.mines;
     const safeRev = Math.min(g.revealedCount, total);
     const pct = won ? 100 : (total ? Math.round((100 * safeRev) / total) : 0);
-    const res = { day: day, won: !!won, time: elapsed, revealed: safeRev, pct: pct, at: Date.now() };
+    const level = normalizeLevel((st && st.level) || g.level || dailyLevelKey());
+    const res = { day: day, level: level, won: !!won, time: elapsed, revealed: safeRev, pct: pct, at: Date.now() };
     dailyStore.history[day] = res;
     dailyStore.state = null;
     daily.lastResult = res;
@@ -2258,16 +2276,29 @@
 
   function parseMember(pid, msg) {
     if (!msg || typeof msg !== 'object' || !pid || msg.pid !== pid) return null;
-    return { pid: String(msg.pid), name: cleanName(msg.name, 'Jugador'), joinedAt: Number(msg.joinedAt) || 0 };
+    return { pid: String(msg.pid), name: cleanName(msg.name, 'Jugador'), joinedAt: Number(msg.joinedAt) || 0, level: normalizeLevel(msg.level) };
   }
   function parseResult(msg) {
     if (!msg || typeof msg !== 'object' || !msg.pid || !/^\d{4}-\d{2}-\d{2}$/.test(msg.day || '')) return null;
     return {
-      pid: String(msg.pid), name: cleanName(msg.name, 'Jugador'), day: msg.day,
+      pid: String(msg.pid), name: cleanName(msg.name, 'Jugador'), day: msg.day, level: normalizeLevel(msg.level),
       won: !!msg.won, time: Math.max(0, Math.min(359999, Number(msg.time) || 0)),
       revealed: Math.max(0, Number(msg.revealed) || 0), pct: Math.max(0, Math.min(100, Math.round(Number(msg.pct) || 0))),
       at: Number(msg.at) || 0,
     };
+  }
+  // Dificultad del grupo: la que comparten sus fichas de miembro (los grupos antiguos sin campo juegan Intermedio).
+  function pickGroupLevel(members) {
+    const counts = new Map();
+    members.forEach((m) => {
+      const lv = normalizeLevel(m && m.level);
+      counts.set(lv, (counts.get(lv) || 0) + 1);
+    });
+    let best = E.DAILY_LEVEL, bestN = -1;
+    counts.forEach((n, lv) => {
+      if (n > bestN || (n === bestN && lv === E.DAILY_LEVEL)) { best = lv; bestN = n; }
+    });
+    return best;
   }
   function onGroupMemberMessage(msg, topic) {
     if (!daily.group) return;
@@ -2316,23 +2347,25 @@
   }
   function publishMemberRecord() {
     const grp = daily.group; if (!grp) return;
-    cloudPublish(gMemberTopic(grp.code, grp.pid), { v: 1, pid: grp.pid, name: grp.name, joinedAt: grp.joinedAt || Date.now(), seenAt: Date.now() }, { retain: true, qos: 1, expiry: GROUP_MEMBER_TTL });
+    cloudPublish(gMemberTopic(grp.code, grp.pid), { v: 1, pid: grp.pid, name: grp.name, joinedAt: grp.joinedAt || Date.now(), seenAt: Date.now(), level: normalizeLevel(grp.level) }, { retain: true, qos: 1, expiry: GROUP_MEMBER_TTL });
   }
   function publishDailyResult(res) {
     const grp = daily.group; if (!grp || !res) return;
     cloudPublish(gResultTopic(grp.code, res.day, grp.pid), {
-      v: 1, pid: grp.pid, name: grp.name, day: res.day, won: !!res.won,
+      v: 1, pid: grp.pid, name: grp.name, day: res.day, level: resultLevel(res), won: !!res.won,
       time: res.time | 0, revealed: res.revealed | 0, pct: res.pct | 0, at: res.at || Date.now(),
     }, { retain: true, qos: 1, expiry: GROUP_RESULT_TTL });
   }
   function publishDailyHistory() {
     const grp = daily.group; if (!grp) return;
     publishMemberRecord();
+    const level = normalizeLevel(grp.level);
     const days = Object.keys(dailyStore.history).sort().slice(-GROUP_STATS_DAYS - 2);
     days.forEach((d) => {
       const r = dailyStore.history[d];
       if (!r || r.day !== d) return;
-      daily.results.set(d + '|' + grp.pid, Object.assign({ pid: grp.pid, name: grp.name }, r));
+      if (resultLevel(r) !== level) return;   // no publicar resultados de otra dificultad en este grupo
+      daily.results.set(d + '|' + grp.pid, Object.assign({ pid: grp.pid, name: grp.name, level: level }, r));
       publishDailyResult(r);
     });
   }
@@ -2410,11 +2443,11 @@
       if (!daily.group || daily.group.code !== grp.code) { daily.syncing = false; return; }
       subscribeGroupTopics(grp.code);
       daily.connected = true;
-      daily.members.set(grp.pid, { pid: grp.pid, name: grp.name, joinedAt: grp.joinedAt || 0 });
+      daily.members.set(grp.pid, { pid: grp.pid, name: grp.name, joinedAt: grp.joinedAt || 0, level: normalizeLevel(grp.level) });
       publishMemberRecord();
       const todayRes = dailyResultFor(daily.day || dailyDayKey());
       if (todayRes) {
-        daily.results.set(todayRes.day + '|' + grp.pid, Object.assign({ pid: grp.pid, name: grp.name }, todayRes));
+        daily.results.set(todayRes.day + '|' + grp.pid, Object.assign({ pid: grp.pid, name: grp.name, level: normalizeLevel(grp.level) }, todayRes));
         publishDailyResult(todayRes);
       }
     } catch (e) {
@@ -2444,12 +2477,13 @@
       const code = await pickGroupCode();
       if (!cloud.client || !cloud.client.connected) throw netErr();
       daily.members.clear(); daily.results.clear();
-      const grp = { code: code, pid: randId(), name: name, joinedAt: Date.now() };
+      const level = groupLevelChoice();
+      const grp = { code: code, pid: randId(), name: name, joinedAt: Date.now(), level: level };
       daily.group = grp; savedGroup = grp; saveJSON(LS_GROUP, grp);
-      prefs.name = name; savePrefs();
+      prefs.name = name; prefs.groupLevel = level; savePrefs();
       subscribeGroupTopics(code);
       daily.connected = true;
-      daily.members.set(grp.pid, { pid: grp.pid, name: grp.name, joinedAt: grp.joinedAt });
+      daily.members.set(grp.pid, { pid: grp.pid, name: grp.name, joinedAt: grp.joinedAt, level: level });
       publishDailyHistory();
       daily.inviteCode = null;
       cleanGroupInviteUrl();
@@ -2495,6 +2529,7 @@
       }, 950);
       if (!ok) throw new Error('No se pudo comprobar el grupo. Inténtalo de nuevo.');
       if (!existingMembers.length) throw new Error('No existe ningún grupo con ese código. Revisa el código o pide un enlace nuevo.');
+      const groupLevel = pickGroupLevel(existingMembers);
       // Si ya hay alguien con ese nombre, ofrecer continuar con ese perfil en vez de duplicarlo.
       let pid = randId(), joinedAt = Date.now(), finalName = name;
       const lower = name.toLocaleLowerCase('es');
@@ -2508,12 +2543,12 @@
         pid = same.pid; joinedAt = same.joinedAt || Date.now(); finalName = same.name;
       }
       daily.members.clear(); daily.results.clear();
-      const grp = { code: code, pid: pid, name: finalName, joinedAt: joinedAt };
+      const grp = { code: code, pid: pid, name: finalName, joinedAt: joinedAt, level: groupLevel };
       daily.group = grp; savedGroup = grp; saveJSON(LS_GROUP, grp);
       prefs.name = finalName; savePrefs();
       subscribeGroupTopics(code);
       daily.connected = true;
-      daily.members.set(grp.pid, { pid: grp.pid, name: grp.name, joinedAt: grp.joinedAt });
+      daily.members.set(grp.pid, { pid: grp.pid, name: grp.name, joinedAt: grp.joinedAt, level: groupLevel });
       publishDailyHistory();
       daily.inviteCode = null;
       cleanGroupInviteUrl();
@@ -2583,6 +2618,7 @@
     daily.members.forEach((m) => add(m.pid, m.name));
     daily.results.forEach((r) => {
       if (!r || r.day !== day) return;
+      if (resultLevel(r) !== dailyLevelKey()) return;
       add(r.pid, r.name);
       const item = map.get(r.pid);
       item.result = r;
@@ -2612,6 +2648,7 @@
     const byPid = new Map();
     daily.results.forEach((r) => {
       if (!r || !r.day || !r.pid || r.day > today) return;
+      if (daily.group && resultLevel(r) !== dailyLevelKey()) return;
       if (r.name) names.set(r.pid, r.name);
       if (r.day < cutoff) return;
       let st = byPid.get(r.pid);
@@ -2657,7 +2694,7 @@
   function renderDailyHub() {
     const day = dailyDayKey();
     daily.day = day;
-    const lv = E.LEVELS[E.DAILY_LEVEL];
+    const lv = E.LEVELS[dailyLevelKey()];
     const dateEl = $('#daily-date'); if (dateEl) dateEl.textContent = dailyDateLabel(day);
     const metaEl = $('#daily-meta'); if (metaEl) metaEl.textContent = 'Reto de hoy · ' + lv.name + ' · ' + lv.cols + '×' + lv.rows + ' · ' + lv.mines + ' minas · sin adivinar';
     const countEl = $('#daily-count'); if (countEl) countEl.textContent = 'Nuevo reto en ' + fmtCountdown(msToNextDaily());
@@ -2694,6 +2731,7 @@
       noGroup.hidden = false; grpEl.hidden = true;
       const nameEl = $('#daily-name');
       if (nameEl && document.activeElement !== nameEl) nameEl.value = (prefs.name && prefs.name !== 'Jugador') ? prefs.name : '';
+      renderGroupLevels();
       return;
     }
     noGroup.hidden = true; grpEl.hidden = false;
@@ -2725,6 +2763,8 @@
     const rows = dailyLeaderboard(day);
     const count = rows.length || 1;
     const chip = $('#group-count-chip'); if (chip) chip.textContent = count + (count === 1 ? ' miembro' : ' miembros');
+    const lvChip = $('#group-level-chip');
+    if (lvChip) lvChip.textContent = E.LEVELS[normalizeLevel(grp.level)].name;
     const tdate = $('#group-today-date'); if (tdate) tdate.textContent = dailyDateLabel(day).replace(/^Hoy, /, '');
     const board = $('#daily-board');
     let html = '', pos = 0;
@@ -2862,9 +2902,10 @@
     badge.className = 'end-badge ' + (won ? 'win' : 'lose');
     badge.innerHTML = won ? endIcons.trophy : endIcons.mine;
     title.textContent = won ? '¡Reto diario superado!' : '¡BOOM!';
+    const lvName = E.LEVELS[resultLevel(res)].name;
     sub.textContent = won
-      ? 'Intermedio · ' + fmtTime(res.time) + ' · campo despejado.'
-      : 'Reto de hoy: ' + res.pct + '% despejado en ' + fmtTime(res.time) + '.';
+      ? lvName + ' · ' + fmtTime(res.time) + ' · campo despejado.'
+      : 'Reto de hoy (' + lvName + '): ' + res.pct + '% despejado en ' + fmtTime(res.time) + '.';
     setEndCompare(null);
     updateDailyResultGroupHint(res);
     const canReview = !won && !!state.review;
@@ -3181,6 +3222,13 @@
     $('#opt-loupe').addEventListener('change', (e) => {
       prefs.tapLoupe = e.target.checked; savePrefs();
       if (!prefs.tapLoupe) hideTapLoupe();
+    });
+
+    // reto diario: dificultad al crear grupo
+    $('#group-levels').addEventListener('click', (e) => {
+      const b = e.target.closest ? e.target.closest('.level-opt') : null;
+      if (!b || !E.LEVELS[b.dataset.level]) return;
+      prefs.groupLevel = b.dataset.level; savePrefs(); renderGroupLevels(); Sound.click();
     });
 
     // duelo: lobby

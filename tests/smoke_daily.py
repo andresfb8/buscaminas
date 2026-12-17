@@ -62,8 +62,14 @@ with sync_playwright() as p:
     stale.locator("#btn-menu").click(); time.sleep(0.4); stale.locator("#menu-daily").click(); time.sleep(0.7)
     assert stale.evaluate("__bm.daily.group === null")
 
-    # --- A crea grupo (el nombre es obligatorio: no debe entrar como "Jugador" por defecto)
+    # --- A crea grupo (nombre obligatorio y dificultad elegible al crear)
     assert a.input_value("#daily-name") == ""
+    assert a.locator("#group-levels .level-opt").count() == 5
+    assert a.get_attribute('#group-levels .level-opt[data-level="intermediate"]', "aria-pressed") == "true"
+    group_level, group_level_name, group_mines = "advanced", "Avanzado", 62
+    a.locator(f'#group-levels .level-opt[data-level="{group_level}"]').click(); time.sleep(0.25)
+    assert a.evaluate("__bm.prefs.groupLevel") == group_level
+    assert a.get_attribute(f'#group-levels .level-opt[data-level="{group_level}"]', "aria-pressed") == "true"
     a.locator("#btn-group-create").click(); time.sleep(0.3)
     assert "Escribe tu nombre" in a.inner_text("#group-error")
     a.locator("#daily-name").fill("Ana")
@@ -71,10 +77,13 @@ with sync_playwright() as p:
     wait_until(lambda: a.evaluate("!!(__bm.daily.group && __bm.daily.group.code) && !document.getElementById('daily-group').hidden"), 18, "A crea grupo")
     code = a.evaluate("__bm.daily.group.code")
     assert len(code) == 4 and code.isalpha()
+    assert a.evaluate("__bm.daily.group.level") == group_level
+    assert group_level_name in a.inner_text("#daily-meta") and (str(group_mines) + " minas") in a.inner_text("#daily-meta")
+    assert a.inner_text("#group-level-chip") == group_level_name
     wait_until(lambda: a.evaluate("document.getElementById('group-qr').naturalWidth > 0"), 6, "QR del grupo")
     link = a.inner_text("#group-link")
     assert ("?grupo=" + code) in link, link
-    print("grupo creado:", code, "| enlace:", link, "| estado:", a.inner_text("#group-status"))
+    print("grupo creado:", code, "| nivel:", a.inner_text("#group-level-chip"), "| enlace:", link, "| estado:", a.inner_text("#group-status"))
     shot(a, "s02_daily_group_alone.png")
     wait_until(lambda: stale.evaluate("!!(__bm.daily.group && __bm.daily.group.code) && !document.getElementById('daily-group').hidden"), 8, "otra pestaña adopta el grupo")
     assert stale.evaluate("__bm.daily.group.code") == code
@@ -90,6 +99,8 @@ with sync_playwright() as p:
     bb.locator("#daily-name").fill("Bea"); bb.locator("#btn-group-join").click()
     wait_until(lambda: bb.evaluate("!!__bm.daily.group && !document.getElementById('daily-group').hidden"), 18, "B se une")
     assert "grupo=" not in bb.evaluate("location.search")
+    assert bb.evaluate("__bm.daily.group.level") == group_level
+    assert group_level_name in bb.inner_text("#daily-meta") and bb.inner_text("#group-level-chip") == group_level_name
     wait_until(lambda: a.evaluate("__bm.dailyLeaderboard(__bm.daily.day).length === 2"), 10, "A ve a Bea")
     print("B dentro | A ve:", a.evaluate("__bm.dailyLeaderboard(__bm.daily.day).map(r => r.name + ':' + (r.result ? 'hecho' : 'pendiente'))"))
 
@@ -101,6 +112,7 @@ with sync_playwright() as p:
     wait_until(lambda: c.evaluate("!!(__bm.daily.group && __bm.daily.group.code) && !document.getElementById('daily-group').hidden"), 18, "C recupera identidad de Ana")
     assert c.evaluate("__bm.daily.group.pid") == a.evaluate("__bm.daily.group.pid")
     assert c.evaluate("__bm.daily.group.name") == "Ana"
+    assert c.evaluate("__bm.daily.group.level") == group_level
     time.sleep(0.6)
     assert a.evaluate("__bm.dailyLeaderboard(__bm.daily.day).length === 2"), "no debe crear un miembro duplicado"
     print("C recupera la identidad de Ana (mismo pid, sin duplicado)")
@@ -111,8 +123,8 @@ with sync_playwright() as p:
     assert a.evaluate("document.getElementById('app').dataset.mode") == "daily"
     assert a.evaluate("document.getElementById('btn-menu').hidden && !document.getElementById('btn-hud-exit').hidden")
     mines_a = a.evaluate("Array.from(__bm.state.g.mine).join('')")
-    expected = a.evaluate("(d) => __bm.E.createDailyBoard(d).mine.join('')", day)
-    assert mines_a == expected, "el tablero diario debe salir del generador determinista"
+    expected = a.evaluate("({d, lvl}) => __bm.E.createDailyBoard(d, { level: lvl }).mine.join('')", {"d": day, "lvl": group_level})
+    assert mines_a == expected, "el tablero diario debe salir del generador determinista de la dificultad del grupo"
     opening = a.evaluate("__bm.state.g.revealedCount")
     assert 8 <= opening <= 64, opening
     print("A juega | apertura:", opening, "celdas | tablero determinista OK")
@@ -129,7 +141,8 @@ with sync_playwright() as p:
     print("A resultado:", title_a, "|", a.inner_text("#end-sub"), "| grupo:", hint_a, "| acciones:", a.inner_text("#end-actions").replace("\n", " | "))
     assert title_a.startswith("¡Reto diario superado")
     assert "primero del grupo" in hint_a
-    assert a.inner_text("#end-sub") == "Intermedio · " + time_a + " · campo despejado."
+    assert res_a["level"] == group_level
+    assert a.inner_text("#end-sub") == group_level_name + " · " + time_a + " · campo despejado."
     assert a.evaluate("!document.getElementById('end-dock').hidden && document.querySelectorAll('.cell.revealed').length > 0")
     shot(a, "s03_daily_result_win_A.png")
     ok_a = wait_until(lambda: bb.evaluate("Array.from(__bm.daily.results.values()).some(r => r.name === 'Ana' && r.won)"), 8, "B ve el resultado de Ana en directo")
@@ -196,6 +209,7 @@ with sync_playwright() as p:
     a.locator("#menu-daily").click(); time.sleep(0.9)
     wait_until(lambda: a.evaluate("__bm.dailyStats(30).some(s => s.name === 'Bea' && s.days === 1) && __bm.dailyLeaderboard(__bm.daily.day).some(r => r.name === 'Bea' && r.result)"), 14, "A recupera el grupo del broker")
     assert a.evaluate("__bm.daily.group && __bm.daily.group.code") == code
+    assert a.evaluate("__bm.daily.group.level") == group_level and group_level_name in a.inner_text("#daily-meta")
     assert a.evaluate("!document.getElementById('btn-daily-play').offsetParent") or a.evaluate("document.getElementById('btn-daily-play').hidden"), "tras jugar hoy no se puede repetir"
     print("A recuperado del broker | filas:", a.evaluate("__bm.dailyLeaderboard(__bm.daily.day).map(r => (r.pid === __bm.daily.group.pid ? '(tú) ' : '') + r.name + ':' + (r.result ? (r.result.won ? r.result.time + 's' : r.result.pct + '%') : 'pendiente'))"))
 

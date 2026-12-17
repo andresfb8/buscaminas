@@ -270,6 +270,11 @@
             <label for="daily-name">Tu nombre</label>
             <input id="daily-name" type="text" maxlength="16" autocomplete="off" autocapitalize="words" spellcheck="false" value="" placeholder="Tu nombre">
           </div>
+          <div class="field">
+            <span class="field-label" id="group-levels-label">Dificultad del reto del grupo</span>
+            <div class="level-grid" id="group-levels" role="group" aria-labelledby="group-levels-label"></div>
+            <p class="field-hint">Al crear el grupo, todos sus miembros juegan el reto diario de esta dificultad.</p>
+          </div>
           <button id="btn-group-create" class="btn btn-primary btn-block" type="button">Crear grupo</button>
           <div class="or"><span>o únete con un código</span></div>
           <form id="group-join-form" class="join-row" novalidate>
@@ -286,7 +291,7 @@
         <!-- Con grupo -->
         <section id="daily-group" class="daily-groupbox" hidden>
           <header class="duel-head duel-head-center">
-            <p class="room-caption">Grupo <span class="lvl-chip" id="group-count-chip">1 miembro</span></p>
+            <p class="room-caption">Grupo <span class="lvl-chip" id="group-count-chip">1 miembro</span> <span class="lvl-chip" id="group-level-chip">Intermedio</span></p>
             <div class="room-code" id="group-code-big" aria-live="polite"></div>
           </header>
 
@@ -381,7 +386,7 @@
             <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
           </button>
         </div>
-        <p class="version">Buscaminas · v1.7.1</p>
+        <p class="version">Buscaminas · v1.8</p>
       </div>
     </div>
 
@@ -441,7 +446,7 @@
             <li>Toca un <b>número</b> con sus banderas puestas para despejar las casillas de alrededor.</li>
           </ul>
         </div>
-        <p class="version">Buscaminas · v1.7.1</p>
+        <p class="version">Buscaminas · v1.8</p>
       </div>
     </div>
 

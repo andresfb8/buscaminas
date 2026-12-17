@@ -1,4 +1,4 @@
-BUSCAMINAS — cómo jugar (v1.7.1 · PWA online)
+BUSCAMINAS — cómo jugar (v1.8 · PWA online)
 ===========================================
 
 URL DE LA PWA (para cualquier móvil o PC, con internet):
@@ -76,14 +76,18 @@ AL TERMINAR UNA PARTIDA: RESULTADO SIN TAPAR EL TABLERO + "¿QUÉ FALLÓ?"
 RETO DIARIO (el mismo campo para todos, cada uno cuando quiera)
 ---------------------------------------------------------------
 - ☰ -> "Reto diario".
-- Cada día (hora de Madrid) hay un campo Intermedio 16×16 con 40 minas,
-  generado de forma determinista: es idéntico para todo el mundo y sin
-  adivinar. Arriba verás cuánto falta para el siguiente reto.
+- Cada día (hora de Madrid) hay un campo determinista y sin adivinar; sin
+  grupo se juega el reto Intermedio 16×16 con 40 minas. Arriba verás cuánto
+  falta para el siguiente reto.
 - Cada persona tiene UN intento puntuable al día. El reloj empieza con tu
   primera jugada; si sales al hub, se pausa y puedes continuar luego.
 - Grupo de amigos:
-  * Uno crea el grupo ("Crear grupo") y comparte el código de 4 letras, el
-    QR o el enlace (https://andresfb8.github.io/buscaminas/?grupo=CODIGO).
+  * Uno crea el grupo ("Crear grupo") eligiendo la dificultad del reto
+    (Principiante, Intermedio, Avanzado, Experto o Maestro) y comparte el
+    código de 4 letras, el QR o el enlace
+    (https://andresfb8.github.io/buscaminas/?grupo=CODIGO).
+  * Los amigos que se unen juegan automáticamente esa misma dificultad: el
+    reto diario del grupo es el mismo tablero para todos sus miembros.
   * Los amigos entran con el enlace o con el código + su nombre. El nombre
     es obligatorio: escribe el tuyo antes de pulsar "Unirse" o "Crear grupo".
   * Cada uno juega cuando puede: en cuanto termina, su tiempo aparece en
@@ -145,7 +149,7 @@ SERVIDOR LOCAL EN ESTE PC (opcional, para abrir el juego en casa)
 La tarea programada "Buscaminas Server" sigue disponible:
   - En este PC:   http://localhost:8080   (acceso directo "Buscaminas" del Escritorio)
   - En el móvil:  http://192.168.1.4:8080  (misma Wi-Fi)
-  - El servidor local sirve la misma app v1.7.1 (duelo y reto diario también van por internet).
+  - El servidor local sirve la misma app v1.8 (duelo y reto diario también van por internet).
   - Si no responde: doble clic en iniciar_servidor.bat (o Programador de tareas
     -> "Buscaminas Server" -> Ejecutar). Registro: server.log
 
