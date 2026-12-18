@@ -67,6 +67,7 @@
       guessFallback: false,
       opening: -1,          // apertura segura del tablero compartido (duelo)
       openingPending: false, // true si la apertura está tapada y se abrirá con el primer destape
+      forgiving: !!(opts && opts.forgiving), // minas con penitencia (+30 s) en vez de derrota inmediata
     };
   }
 
@@ -347,7 +348,19 @@
     }
     if (targets.length === 0) return { kind: 'none' };
     if (fl !== g.adj[idx]) return { kind: 'none', mismatch: true, idx: idx };
-    for (let k = 0; k < targets.length; k++) if (g.mine[targets[k]]) return makeLoss(g, targets[k]);
+    if (g.forgiving) {
+      const mines = [];
+      for (let k = 0; k < targets.length; k++) if (g.mine[targets[k]]) mines.push(targets[k]);
+      if (mines.length) {
+        for (let k = 0; k < mines.length; k++) {
+          const j = mines[k];
+          if (!g.flagged[j]) { g.flagged[j] = 1; g.flags++; }
+        }
+        return { kind: 'penalty', idx: mines[0], cells: mines.map((j) => ({ idx: j, depth: 0 })), penalty: 30, chord: true };
+      }
+    } else {
+      for (let k = 0; k < targets.length; k++) if (g.mine[targets[k]]) return makeLoss(g, targets[k]);
+    }
     const cells = flood(g, targets);
     if (isCleared(g)) return makeWin(g, cells);
     return { kind: 'reveal', cells: cells, chord: true };
@@ -374,7 +387,13 @@
     }
     if (g.flagged[idx]) return { kind: 'blocked', idx: idx };
     if (g.status === 'ready') placeMines(g, idx);
-    if (g.mine[idx]) return makeLoss(g, idx);
+    if (g.mine[idx]) {
+      if (g.forgiving) {
+        if (!g.flagged[idx]) { g.flagged[idx] = 1; g.flags++; }
+        return { kind: 'penalty', idx: idx, cells: [], penalty: 30 };
+      }
+      return makeLoss(g, idx);
+    }
     const cells = flood(g, [idx]);
     if (isCleared(g)) return makeWin(g, cells);
     return { kind: 'reveal', cells: cells };
@@ -396,6 +415,7 @@
       level: g.level, rows: g.rows, cols: g.cols, mines: g.mines, opening: opening,
       noGuess: !!g.noGuess, fallback: !!g.guessFallback,
       hideOpening: !!(opts && opts.hideOpening),
+      forgiving: !!(opts && opts.forgiving),
       mine: Array.from(g.mine), adj: Array.from(g.adj),
     };
   }
@@ -406,6 +426,7 @@
   function createRaceBoard(levelKey, opts) {
     opts = opts || {};
     const hideOpening = !!opts.hideOpening;
+    const forgiving = !!opts.forgiving;
     const lv = LEVELS[levelKey]; if (!lv) return null;
     const n = lv.rows * lv.cols;
     const maxOpenByLevel = { beginner: 28, intermediate: 40, advanced: 48, expert: 56, master: 64 };
@@ -420,12 +441,13 @@
       const st = startBoard(levelKey, b);
       if (!st) continue;
       const size = st.cells.length;
-      if (size >= minOpen && size <= maxOpen) { b.hideOpening = hideOpening; return b; }
+      if (size >= minOpen && size <= maxOpen) { b.hideOpening = hideOpening; b.forgiving = forgiving; return b; }
       const dist = Math.abs(size - mid);
       if (dist < bestDist) { bestDist = dist; best = b; }
     }
     const out = best || createBoard(levelKey, { noGuess: opts.noGuess });
     out.hideOpening = hideOpening;
+    out.forgiving = forgiving;
     return out;
   }
 
@@ -601,7 +623,7 @@
     if (!Array.isArray(board.adj) || board.adj.length !== n) return null;
     let opening = Number.isInteger(board.opening) ? board.opening : Math.floor(lv.rows / 2) * lv.cols + Math.floor(lv.cols / 2);
     if (opening < 0 || opening >= n) opening = Math.floor(n / 2);
-    const g = createGame(lv.key, { noGuess: !!board.noGuess });
+    const g = createGame(lv.key, { noGuess: !!board.noGuess, forgiving: !!board.forgiving });
     g.mine.set(board.mine);
     g.adj.set(board.adj);
     if (g.mine[opening]) return null;
@@ -629,6 +651,7 @@
       guessFallback: !!g.guessFallback,
       opening: g.opening | 0,
       openingPending: !!g.openingPending,
+      forgiving: !!g.forgiving,
       mine: Array.from(g.mine),
       adj: Array.from(g.adj),
       revealed: Array.from(g.revealed),
@@ -647,7 +670,7 @@
       if (!Array.isArray(arr) || arr.length !== n) return null;
     }
     if (o.status !== 'ready' && o.status !== 'playing') return null;
-    const g = createGame(lv.key, { noGuess: !!o.noGuess });
+    const g = createGame(lv.key, { noGuess: !!o.noGuess, forgiving: !!o.forgiving });
     g.status = o.status;
     g.elapsed = Math.max(0, Math.min(359999, o.elapsed | 0));
     g.exploded = -1;

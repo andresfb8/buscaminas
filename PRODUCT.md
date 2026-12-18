@@ -1,4 +1,4 @@
-# Buscaminas — producto (v1.9)
+# Buscaminas — producto (v1.10)
 
 ## Qué es
 Juego de buscaminas web **PWA instalable** pensado para jugar en el móvil (y en el PC). Incluye modo individual (funciona sin conexión una vez cargado), **Reto diario con grupo de amigos** (asíncrono), **duelo 1v1 online** en tiempo real sobre el mismo tablero y **cuenta opcional con Google + amigos** para retarse a duelo.
@@ -38,6 +38,7 @@ Juego de buscaminas web **PWA instalable** pensado para jugar en el móvil (y en
    - Sin grupo también se juega: el hub muestra el resultado de hoy y las estadísticas personales (días, victorias, mejor tiempo, racha).
 3. **Duelo 1v1 online**: el anfitrión crea una sala (código de 4 letras, QR y enlace) eligiendo nivel; el otro se une; cuenta atrás sincronizada; ambos juegan **el mismo tablero** con la misma apertura; barra de progreso del rival en directo; gana quien despeje antes o quien no pise una mina; revancha inmediata con nuevo tablero. El invitado puede recargar y retomar la partida.
    - **Casillas al empezar (opcional)**: en el lobby el anfitrión elige entre «Zona descubierta» (por defecto: la apertura segura ya está abierta, igual para los dos) y «Tablero tapado» (todo empieza cubierto; el primer destape de cada jugador abre esa misma zona segura, sin riesgo de pisar una mina ni adivinar). La elección se guarda en preferencias, viaja en el tablero de la sala y se mantiene en las revanchas.
+   - **Al pisar una mina (opcional, v1.10)**: «Fin del duelo» (por defecto: derrota inmediata) o **«Seguir (+30 s)»**. Con «Seguir (+30 s)» cada mina pisada suma 30 s al tiempo del jugador, se marca sola con bandera y la partida continúa; el duelo espera a que terminen los dos y gana el **tiempo final más bajo** (tiempo transcurrido + 30 s por mina). El motor (`engine.js`) soporta tableros `forgiving` (mina tocada → resultado `penalty` +30 s, sin derrota; también en despeje en cadena), se serializa en la partida guardada y los segundos de penitencia se conservan al recargar el invitado.
 
 4. **Cuenta con Google y amigos (opcional, v1.9)** — `☰ → Cuenta y amigos`:
    - Inicio de sesión opcional con Google (Firebase Auth); el modo invitado y el juego individual sin conexión siguen funcionando igual.

@@ -209,6 +209,46 @@ test('shared boards: both players start from the identical opening', () => {
   }
 });
 
+test('forgiving duel boards: hitting a mine gives +30 s penalty and play continues', () => {
+  const board = E.createRaceBoard('beginner', { noGuess: false, forgiving: true });
+  assert.strictEqual(board.forgiving, true);
+  const st = E.startBoard('beginner', JSON.parse(JSON.stringify(board)));
+  const g = st.game;
+  assert.strictEqual(g.forgiving, true);
+  let mine = -1; for (let i = 0; i < board.mine.length; i++) if (board.mine[i]) { mine = i; break; }
+  const r = E.tapCell(g, mine, false);
+  assert.strictEqual(r.kind, 'penalty');
+  assert.strictEqual(r.penalty, 30);
+  assert.strictEqual(g.status, 'playing');
+  assert.strictEqual(g.flagged[mine], 1);
+  assert.strictEqual(g.flags, 1);
+  // serializar/deserializar conserva el modo y la mina marcada
+  const g2 = E.deserialize(JSON.parse(JSON.stringify(E.serialize(g))));
+  assert.ok(g2 && g2.forgiving === true && g2.status === 'playing');
+  assert.strictEqual(g2.flagged[mine], 1);
+  // la mina queda marcada: volver a tocarla no suma otra penitencia ni pierde
+  assert.strictEqual(E.tapCell(g, mine, false).kind, 'blocked');
+  assert.strictEqual(E.tapCell(g, mine, true).kind, 'unflag');
+  // en tablero sintético: chord contra mina devuelve penitencia y marca la mina
+  const h = customGame(4, 4, [0, 15]);
+  h.forgiving = true;
+  E.tapCell(h, 5, false);                    // pista 5 (adyacente a la mina 0)
+  E.tapCell(h, 6, true);                     // bandera incorrecta: cuadra el recuento
+  const rc = E.tapCell(h, 5, false);         // chord: entre los destinos está la mina 0
+  assert.strictEqual(rc.kind, 'penalty');
+  assert.strictEqual(rc.chord, true);
+  assert.strictEqual(h.status, 'playing');
+  assert.strictEqual(h.flagged[0], 1);
+  // 3x3 con una mina: tras la penitencia se puede seguir hasta ganar
+  const w = customGame(3, 3, [0]);
+  w.forgiving = true;
+  const rp = E.tapCell(w, 0, false);
+  assert.strictEqual(rp.kind, 'penalty');
+  for (let i = 1; i < 9 && w.status === 'playing'; i++) E.tapCell(w, i, false);
+  assert.strictEqual(w.status, 'won');
+  assert.strictEqual(w.flagged[0], 1);
+});
+
 test('serialize / deserialize round-trip and validation', () => {
   const g = E.createGame('intermediate', { noGuess: true });
   E.tapCell(g, 8 * 16 + 8, false);

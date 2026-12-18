@@ -59,7 +59,7 @@
   if (storedPrefs.prefsVer !== 2) delete storedPrefs.tapLoupe;
   const prefs = Object.assign({
     theme: 'system', sound: true, haptics: true, noGuess: true, flagMode: false,
-    level: 'beginner', duelLevel: 'beginner', groupLevel: 'intermediate', duelOpening: 'shown', tapLoupe: false, prefsVer: 2, name: 'Jugador',
+    level: 'beginner', duelLevel: 'beginner', groupLevel: 'intermediate', duelOpening: 'shown', duelMineRule: 'end', tapLoupe: false, prefsVer: 2, name: 'Jugador',
   }, storedPrefs);
   prefs.prefsVer = 2;
   function savePrefs() { saveJSON(LS_PREFS, prefs); notifyAccountDataChanged(); }
@@ -149,6 +149,7 @@
       nudge() { tone(200, 0.07, { type: 'sine', gain: 0.03 }); },
       tick() { tone(620, 0.055, { type: 'sine', gain: 0.055 }); },
       go() { tone(880, 0.16, { type: 'triangle', gain: 0.065 }); tone(1320, 0.22, { type: 'triangle', gain: 0.045, when: 0.04 }); },
+      penalty() { tone(230, 0.18, { type: 'sawtooth', gain: 0.05, to: 100 }); noise(0.14, 0.035); },
       win() { [523, 659, 784, 1047].forEach((f, i) => tone(f, 0.24, { type: 'triangle', gain: 0.055, when: i * 0.095 })); },
       lose() { tone(190, 0.42, { type: 'sawtooth', gain: 0.05, to: 55 }); noise(0.32, 0.05); },
     };
@@ -246,8 +247,10 @@
   function serverNow() { return Date.now() + duel.offset; }
   function duelElapsed() {
     const r = duel.race; if (!r) return 0;
+    if (r.finishedLocal && r.finalTime != null) return r.finalTime;
     const ref = r.frozenAt != null ? r.frozenAt : serverNow();
-    return Math.max(0, Math.min(359999, Math.floor((ref - r.startAt) / 1000)));
+    const penMs = Number(r.penaltyMs) || 0;
+    return Math.max(0, Math.min(359999, Math.floor((ref - r.startAt + penMs) / 1000)));
   }
   function finalizeSoloTimer() {
     const g = state.g;
@@ -336,6 +339,16 @@
     if (hint) hint.textContent = cur === 'covered'
       ? 'Empieza todo tapado. Tu primer toque abre la zona segura, igual para los dos y sin riesgo de pisar una mina.'
       : 'Empieza con una zona segura ya descubierta, la misma para los dos.';
+  }
+  function duelMinePenalty() { return prefs.duelMineRule === 'penalty30'; }
+  function renderDuelMine() {
+    const seg = $('#duel-mine'); if (!seg) return;
+    const cur = duelMinePenalty() ? 'penalty30' : 'end';
+    $$('#duel-mine button[data-mine]').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.mine === cur)));
+    const hint = $('#duel-mine-hint');
+    if (hint) hint.textContent = cur === 'penalty30'
+      ? 'Cada mina que pises suma 30 s, se marca sola y sigues jugando hasta completar tu mapa. Cuando terminéis los dos, gana el tiempo final más bajo.'
+      : 'El duelo termina en cuanto uno de los dos pisa una mina o despeja el campo.';
   }
   function openMenu() {
     renderSoloLevels();
@@ -666,6 +679,31 @@
         paintRevealed(res.cells, true);
         handleWin(res);
         break;
+      case 'penalty': {
+        const sec = Number(res.penalty) || 30;
+        const cells = (res.cells && res.cells.length) ? res.cells : [{ idx: res.idx, depth: 0 }];
+        cells.forEach((c) => {
+          const el = state.cellEls[c.idx]; if (!el) return;
+          paintCell(c.idx);
+          el.classList.add('penalty-hit');
+          setTimeout(() => { if (el) el.classList.remove('penalty-hit'); }, 560);
+        });
+        const r = duel.race;
+        if (r) {
+          r.penaltySec = Math.max(0, (Number(r.penaltySec) || 0) + sec);
+          r.penaltyMs = r.penaltySec * 1000;
+          r.penalties = (Number(r.penalties) || 0) + 1;
+          updateClock();
+        }
+        updateHud(true);
+        Sound.penalty(); buzz([30, 35, 70]);
+        toast('¡BOOM! +' + sec + ' s · mina marcada, sigue jugando');
+        hideCoach(true);
+        if (state.mode === 'duel-race') { saveDuelSession(); duelQueueProgress(); }
+        else if (state.mode === 'daily') saveDailyGame();
+        else saveSoloGame();
+        break;
+      }
       case 'lost':
         handleLoss(res);
         break;
@@ -1192,7 +1230,7 @@
   }
 
   /* ---------- modelo de sala (anfitrión) ---------- */
-  function newProgress() { return { revealed: 0, alive: true, finished: false, result: null, time: null }; }
+  function newProgress() { return { revealed: 0, alive: true, finished: false, result: null, time: null, penalty: 0, finishedAt: 0 }; }
   function cleanName(v, fallback) {
     const s = String(v == null ? '' : v).replace(/[\u0000-\u001f\u007f<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 16);
     return s || fallback;
@@ -1217,7 +1255,7 @@
       status: room.status, startAt: room.startAt, now: now,
       host: { name: room.host.name, connected: true },
       guest: room.guest ? { id: room.guest.id, name: room.guest.name, connected: now - room.guest.seen < GUEST_STALE_MS } : null,
-      progress: room.progress, winner: room.winner, reason: room.reason,
+      progress: room.progress, winner: room.winner, reason: room.reason, minePenalty: !!room.minePenalty,
       rematchRequest: room.rematchRequest, totalSafe: totalSafeOf(room), board: room.board,
     };
   }
@@ -1265,7 +1303,8 @@
     await cloudConnectRetry();
     const code = await hostPickCode();
     if (!cloud.client || !cloud.client.connected) throw netErr();
-    const board = E.createRaceBoard(level, { noGuess: prefs.noGuess, hideOpening: duelOpeningMode() === 'covered' });
+    const minePenalty = duelMinePenalty();
+    const board = E.createRaceBoard(level, { noGuess: prefs.noGuess, hideOpening: duelOpeningMode() === 'covered', forgiving: minePenalty });
     const now = Date.now();
     const room = {
       code: code, level: level, board: board, round: 1, rev: 1,
@@ -1273,7 +1312,7 @@
       host: { id: randId(), name: name },
       guest: null,
       progress: { host: newProgress(), guest: newProgress() },
-      winner: null, reason: null, rematchRequest: false,
+      winner: null, reason: null, rematchRequest: false, minePenalty: minePenalty,
     };
     stopDuelTimers(); clearDuelFields();
     prefs.name = name; savePrefs();
@@ -1346,6 +1385,14 @@
     }
   }
 
+  function penaltyWinner(room) {
+    const hp = room.progress.host, gp = room.progress.guest;
+    const ht = Number(hp.time) || 0, gt = Number(gp.time) || 0;
+    if (ht < gt) return 'host';
+    if (gt < ht) return 'guest';
+    return (Number(hp.finishedAt) || 0) <= (Number(gp.finishedAt) || 0) ? 'host' : 'guest';
+  }
+
   function hostApplyFinish(role, body) {
     const room = duel.hostRoom; if (!room) return;
     // Si ya ha terminado, reenvía el estado (puede ser un reintento del invitado).
@@ -1358,14 +1405,34 @@
     const total = totalSafeOf(room);
     let t = Number(body && body.time); t = isFinite(t) ? Math.floor(t) : 0;
     let rev = Number(body && body.revealed); if (!isFinite(rev)) rev = pr.revealed;
+    let pen = Number(body && body.penalty); pen = isFinite(pen) ? Math.max(0, Math.floor(pen)) : 0;
     pr.finished = true; pr.result = result;
     pr.time = Math.max(0, Math.min(359999, t));
     pr.revealed = Math.max(pr.revealed, Math.max(0, Math.min(total, Math.floor(rev))));
+    pr.penalty = result === 'won' ? Math.min(359999, pen) : 0;
+    pr.finishedAt = Date.now();
     pr.alive = result !== 'lost';
-    const other = otherRole(role);
-    if (result === 'won') { room.winner = role; room.reason = 'cleared'; }
-    else { room.winner = room.guest ? other : null; room.reason = 'mine'; }
-    room.status = 'finished';
+    const other = otherRole(role), otherPr = room.progress[other];
+    if (result === 'lost') {
+      room.winner = room.guest ? other : null;
+      room.reason = room.minePenalty ? 'left' : 'mine';
+      room.status = 'finished';
+    } else if (room.minePenalty) {
+      if (otherPr && otherPr.finished && otherPr.result === 'won') {
+        room.winner = penaltyWinner(room);
+        room.reason = 'time';
+        room.status = 'finished';
+      } else {
+        // Con minas con penitencia, el duelo sigue hasta que terminen los dos.
+        bumpHost();
+        hostCommit();
+        return;
+      }
+    } else {
+      room.winner = role;
+      room.reason = 'cleared';
+      room.status = 'finished';
+    }
     bumpHost();
     hostCommit();
   }
@@ -1501,7 +1568,7 @@
 
   function saveDuelSession() {
     if (!duel.code || !duel.playerId || duel.role !== 'guest') { clearDuelSession(); return; }
-    const data = { code: duel.code, playerId: duel.playerId, role: duel.role, name: duel.name, round: duel.race ? duel.race.round : null, saved: null };
+    const data = { code: duel.code, playerId: duel.playerId, role: duel.role, name: duel.name, round: duel.race ? duel.race.round : null, penalty: duel.race ? (Number(duel.race.penaltySec) || 0) : 0, saved: null };
     if (duel.race && state.g && state.g.status === 'playing') {
       try { data.saved = E.serialize(state.g); } catch (e) { data.saved = null; }
     }
@@ -1546,6 +1613,7 @@
     setAppMode('duel-lobby');
     renderDuelLevels();
     renderDuelOpening();
+    renderDuelMine();
     const nameEl = $('#duel-name'); if (nameEl) nameEl.value = prefs.name || 'Jugador';
     const err = $('#join-error'); if (err) err.hidden = true;
     const codeEl = $('#join-code');
@@ -1609,7 +1677,7 @@
       codeEl.innerHTML = room.code.split('').map((ch, i) => '<span style="--d:' + (i * 70) + 'ms">' + ch + '</span>').join('');
     }
     const lv = E.LEVELS[room.level];
-    $('#room-level-chip').textContent = lv.name + ' · ' + lv.mines + ' minas' + (room.board && room.board.hideOpening ? ' · Tapado' : '');
+    $('#room-level-chip').textContent = lv.name + ' · ' + lv.mines + ' minas' + (room.board && room.board.hideOpening ? ' · Tapado' : '') + (room.minePenalty ? ' · +30 s' : '');
     const basePath = location.pathname.replace(/index\.html$/, '').replace(/\/?$/, '/');
     const joinUrl = location.origin + basePath + '?sala=' + room.code;
     $('#room-link').textContent = joinUrl.replace(/^https?:\/\//, '');
@@ -1789,7 +1857,9 @@
       numEl.classList.remove('go', 'pop'); void numEl.offsetWidth; numEl.classList.add('pop');
       subEl.textContent = count === 3
         ? (r.hiddenOpening ? 'Mismo campo · tablero tapado' : 'Mismo campo para los dos')
-        : (count === 2 ? (r.hiddenOpening ? 'Tu primer toque abre la zona segura' : 'Sin adivinar · gana quien lo despeje antes') : '¡Prepárate!');
+        : (count === 2
+          ? (r.minePenalty ? 'Mina +30 s · sigue jugando' : (r.hiddenOpening ? 'Tu primer toque abre la zona segura' : 'Sin adivinar · gana quien lo despeje antes'))
+          : '¡Prepárate!');
       Sound.tick(); buzz(12);
     }
   }
@@ -1797,25 +1867,37 @@
   function beginDuelRace(room) {
     stopCountdown();
     if (duel.overlayOpen) { closeOverlay('ov-duel-result', true); duel.overlayOpen = false; }
+    const myPr = room.progress && room.progress[duel.role];
+    const waitDone = room.status !== 'finished' && !!room.minePenalty && !!(myPr && myPr.finished && myPr.result === 'won');
     let g = null, openingCells = null;
-    const saved = readDuelSaved(room.code, room.round, duel.playerId);
-    if (saved) {
-      const cand = E.deserialize(saved);
-      if (cand && cand.level === room.level) g = cand;
+    if (!waitDone) {
+      const saved = readDuelSaved(room.code, room.round, duel.playerId);
+      if (saved) {
+        const cand = E.deserialize(saved);
+        if (cand && cand.level === room.level) g = cand;
+      }
     }
     if (!g) {
       const started = E.startBoard(room.level, room.board);
       if (!started) { toast('No se pudo cargar el tablero del duelo.'); return; }
       g = started.game; openingCells = started.cells;
     }
+    const sess = readDuelSession();
+    const savedPen = (sess && sess.code === room.code && sess.playerId === duel.playerId && sess.round === room.round)
+      ? Math.max(0, Math.floor(Number(sess.penalty) || 0)) : 0;
+    const pen0 = waitDone ? Math.max(0, Math.floor(Number(myPr.penalty) || 0)) : savedPen;
     const baseCount = g.revealedCount;
     state.g = g;
     state.level = room.level;
     state.resultToken++;
     duel.race = {
-      round: room.round, startAt: room.startAt, phase: 'wait', finishedLocal: false,
-      totalSafe: room.totalSafe, baseCount: baseCount, openingCells: openingCells, frozenAt: null,
+      round: room.round, startAt: room.startAt, phase: waitDone ? 'done' : 'wait', finishedLocal: !!waitDone,
+      totalSafe: room.totalSafe, baseCount: baseCount, openingCells: openingCells,
+      frozenAt: waitDone ? (Number(myPr.finishedAt) || serverNow()) : null,
+      penaltySec: pen0, penaltyMs: pen0 * 1000,
+      finalTime: waitDone ? Math.max(0, Math.min(359999, Number(myPr.time) || 0)) : null,
       hiddenOpening: !!(room.board && room.board.hideOpening),
+      minePenalty: !!room.minePenalty,
     };
     state.race = duel.race;
     setAppMode('duel-race');
@@ -1833,7 +1915,7 @@
     state.g = started.game;
     state.level = room.level;
     state.resultToken++;
-    duel.race = { round: room.round, startAt: room.startAt, phase: 'done', finishedLocal: false, totalSafe: room.totalSafe, baseCount: started.cells.length, openingCells: null, frozenAt: serverNow(), hiddenOpening: !!(room.board && room.board.hideOpening) };
+    duel.race = { round: room.round, startAt: room.startAt, phase: 'done', finishedLocal: false, totalSafe: room.totalSafe, baseCount: started.cells.length, openingCells: null, frozenAt: serverNow(), hiddenOpening: !!(room.board && room.board.hideOpening), minePenalty: !!(room.minePenalty || (room.board && room.board.forgiving)), penaltySec: 0, penaltyMs: 0, finalTime: null };
     state.race = duel.race;
     setAppMode('duel-race');
     setFace('calm');
@@ -1846,6 +1928,7 @@
   function syncRaceFromRoom(room) {
     const r = duel.race; if (!r || r.round !== room.round) return;
     r.startAt = room.startAt;
+    r.minePenalty = !!(room.minePenalty || (room.board && room.board.forgiving));
     updateDuelStrip(room, null, null);
     if (room.status === 'finished') {
       r.phase = 'done';
@@ -1853,6 +1936,16 @@
       stopCountdown();
       setRaceNote(null);
       updateClock();
+      return;
+    }
+    if (r.finishedLocal) {
+      if (r.minePenalty) {
+        const rival = otherRole(duel.role);
+        const rn = rival === 'host' ? room.host.name : (room.guest ? room.guest.name : 'tu rival');
+        const ft = r.finalTime != null ? r.finalTime : duelElapsed();
+        setRaceNote('¡Has terminado en ' + fmtTime(ft) + '! Esperando a ' + rn + '…');
+        updateClock();
+      }
       return;
     }
     const now = serverNow();
@@ -1863,6 +1956,14 @@
       stopCountdown();
       Sound.go(); buzz(28);
       updateClock();
+    }
+    if (room.minePenalty && r.phase === 'racing') {
+      const rival = otherRole(duel.role);
+      const rp = room.progress && room.progress[rival];
+      if (rp && rp.finished && rp.result === 'won') {
+        const rn = rival === 'host' ? room.host.name : (room.guest ? room.guest.name : 'tu rival');
+        setRaceNote(rn + ' ha terminado en ' + fmtTime(rp.time || 0) + ' · completa tu mapa');
+      }
     }
   }
 
@@ -1897,18 +1998,25 @@
     if (duel.progressTimer) { clearTimeout(duel.progressTimer); duel.progressTimer = null; duel.pendingRevealed = -1; }
     const g = state.g;
     const time = Math.min(359999, duelElapsed());
-    const payload = { result: result, time: time, revealed: g.revealedCount };
+    r.finalTime = time;
+    const penalty = Math.max(0, Math.round(Number(r.penaltySec) || 0));
+    const payload = { result: result, time: time, revealed: g.revealedCount, penalty: penalty };
     saveDuelSession();
+    if (result === 'won' && r.minePenalty) setRaceNote('¡Has terminado en ' + fmtTime(time) + '! Esperando a tu rival…');
     if (duel.role === 'host') { hostApplyFinish('host', payload); return; }
     if (duel.role !== 'guest' || !duel.code || !duel.playerId) return;
     const code = duel.code, pid = duel.playerId, round = r.round;
-    const sendFinish = () => cloudPublish(evTopic(code), { type: 'finish', from: 'guest', pid: pid, result: payload.result, time: payload.time, revealed: payload.revealed }, { qos: 1 });
+    const sendFinish = () => cloudPublish(evTopic(code), { type: 'finish', from: 'guest', pid: pid, result: payload.result, time: payload.time, revealed: payload.revealed, penalty: payload.penalty }, { qos: 1 });
     sendFinish();
     if (duel.finishTimer) clearInterval(duel.finishTimer);
     duel.finishTries = 0;
     duel.finishTimer = setInterval(() => {
       if (!duel.code || duel.code !== code || !duel.race || duel.race.round !== round) { clearInterval(duel.finishTimer); duel.finishTimer = null; return; }
-      if (duel.room && duel.room.status === 'finished' && duel.room.round === round) { clearInterval(duel.finishTimer); duel.finishTimer = null; return; }
+      if (duel.room && duel.room.round === round) {
+        if (duel.room.status === 'finished') { clearInterval(duel.finishTimer); duel.finishTimer = null; return; }
+        const mePr = duel.room.progress && duel.room.progress.guest;
+        if (mePr && mePr.finished) { clearInterval(duel.finishTimer); duel.finishTimer = null; return; }
+      }
       duel.finishTries++;
       if (duel.finishTries === 2) setRaceNote('No se pudo enviar el resultado. Reintentando…');
       sendFinish();
@@ -1923,8 +2031,10 @@
     const nameOf = (role) => role === 'host' ? room.host.name : (room.guest ? room.guest.name : 'Rival');
     const iWon = room.winner === me;
     const pMe = room.progress[me] || {}, pRv = room.progress[rival] || {};
+    const penaltyMode = !!room.minePenalty;
     const sig = [duel.role, room.round, iWon ? 1 : 0, room.reason, room.rematchRequest ? 1 : 0,
-      pMe.result, pMe.time, pMe.pct, pRv.result, pRv.time, pRv.pct, state.review ? 1 : 0, endUi.view].join('|');
+      pMe.result, pMe.time, pMe.pct, pMe.penalty, pRv.result, pRv.time, pRv.pct, pRv.penalty,
+      penaltyMode ? 1 : 0, state.review ? 1 : 0, endUi.view].join('|');
     if (endUi.open && sig === endUi.sig) return;
     endUi.sig = sig;
     const badge = $('#end-badge'), title = $('#end-title'), sub = $('#end-sub');
@@ -1932,23 +2042,35 @@
     badge.innerHTML = iWon ? endIcons.trophy : endIcons.mine;
     if (iWon) {
       title.textContent = '¡Ganaste!';
-      sub.textContent = room.reason === 'mine'
-        ? nameOf(rival) + ' pisó una mina. El campo era tuyo.'
-        : 'Has despejado el mismo campo antes que ' + nameOf(rival) + '.';
+      if (penaltyMode && room.reason === 'time') {
+        sub.textContent = 'Tu tiempo final fue ' + fmtTime(pMe.time || 0) + ' frente a ' + fmtTime(pRv.time || 0) + ' de ' + nameOf(rival) + '.';
+      } else if (room.reason === 'left') {
+        sub.textContent = nameOf(rival) + ' abandonó el duelo.';
+      } else if (room.reason === 'mine') {
+        sub.textContent = nameOf(rival) + ' pisó una mina. El campo era tuyo.';
+      } else {
+        sub.textContent = 'Has despejado el mismo campo antes que ' + nameOf(rival) + '.';
+      }
     } else {
       title.textContent = '¡Ganó ' + nameOf(rival) + '!';
-      sub.textContent = room.reason === 'mine'
-        ? 'Una mina te ha frenado. Mira dónde falló.'
-        : nameOf(rival) + ' ha despejado el campo antes.';
+      if (penaltyMode && room.reason === 'time') {
+        sub.textContent = nameOf(rival) + ' terminó en ' + fmtTime(pRv.time || 0) + ' frente a ' + fmtTime(pMe.time || 0) + '.';
+      } else if (room.reason === 'left') {
+        sub.textContent = 'Abandonaste el duelo antes de terminar.';
+      } else if (room.reason === 'mine') {
+        sub.textContent = 'Una mina te ha frenado. Mira dónde falló.';
+      } else {
+        sub.textContent = nameOf(rival) + ' ha despejado el campo antes.';
+      }
     }
     // comparación compacta de los dos jugadores
     const baseFloor = (duel.race && duel.race.round === room.round) ? duel.race.baseCount : 0;
     setEndCompare([[me, pMe, iWon], [rival, pRv, !iWon]].map(([role, pr, isWin]) => {
       const pct = pctOf(Math.max(baseFloor, pr.revealed || 0), room.totalSafe);
       const meta = pr.result === 'won'
-        ? '<b>' + fmtTime(pr.time || 0) + '</b><span>campo despejado</span>'
+        ? '<b>' + fmtTime(pr.time || 0) + '</b><span>campo despejado' + (pr.penalty ? ' · +' + pr.penalty + ' s' : '') + '</span>'
         : pr.result === 'lost'
-          ? '<b>' + pct + '%</b><span>pisó una mina</span>'
+          ? '<b>' + pct + '%</b><span>' + (room.reason === 'left' ? 'abandonó' : 'pisó una mina') + '</span>'
           : '<b>' + pct + '%</b><span>despejado</span>';
       return '<div class="dres-row role-' + role + (isWin ? ' is-winner' : '') + '">' +
         '<i class="dot ' + (role === 'host' ? 'dot-host' : 'dot-guest') + '"></i>' +
@@ -1997,8 +2119,9 @@
     if (btn) btn.disabled = true;
     if (rvBtn) rvBtn.disabled = true;
     try {
-      const board = E.createRaceBoard(room.level, { noGuess: prefs.noGuess, hideOpening: !!(room.board && room.board.hideOpening) });
-      room.board = board; room.round++; resetRound(room);
+      const forgiving = !!(room.minePenalty || (room.board && room.board.forgiving));
+      const board = E.createRaceBoard(room.level, { noGuess: prefs.noGuess, hideOpening: !!(room.board && room.board.hideOpening), forgiving: forgiving });
+      room.board = board; room.minePenalty = forgiving; room.round++; resetRound(room);
       room.status = 'countdown'; room.startAt = Date.now() + 3800;
       bumpHost();
       duel.race = null; state.race = null;
@@ -2040,11 +2163,11 @@
       if (!ok) return;
     }
     const finish = active && duel.code && duel.playerId
-      ? { result: 'lost', time: Math.min(359999, duelElapsed()), revealed: state.g ? state.g.revealedCount : 0 }
+      ? { result: 'lost', time: Math.min(359999, duelElapsed()), revealed: state.g ? state.g.revealedCount : 0, penalty: duel.race ? Math.max(0, Math.round(Number(duel.race.penaltySec) || 0)) : 0 }
       : null;
     const role = duel.role, code = duel.code, pid = duel.playerId;
     if (finish && role === 'host') hostApplyFinish('host', finish);
-    else if (finish && role === 'guest' && code) cloudPublish(evTopic(code), { type: 'finish', from: 'guest', pid: pid, result: 'lost', time: finish.time, revealed: finish.revealed }, { qos: 1 });
+    else if (finish && role === 'guest' && code) cloudPublish(evTopic(code), { type: 'finish', from: 'guest', pid: pid, result: 'lost', time: finish.time, revealed: finish.revealed, penalty: finish.penalty }, { qos: 1 });
     leaveRoom().then(() => showDuelLobby(null, active ? 'Has salido del duelo.' : null));
   }
 
@@ -3247,6 +3370,12 @@
       if (!b) return;
       prefs.duelOpening = b.dataset.opening === 'covered' ? 'covered' : 'shown';
       savePrefs(); renderDuelOpening(); Sound.click();
+    });
+    $('#duel-mine').addEventListener('click', (e) => {
+      const b = e.target.closest ? e.target.closest('button[data-mine]') : null;
+      if (!b) return;
+      prefs.duelMineRule = b.dataset.mine === 'penalty30' ? 'penalty30' : 'end';
+      savePrefs(); renderDuelMine(); Sound.click();
     });
     $('#duel-name').addEventListener('change', (e) => {
       const v = (e.target.value || '').trim().replace(/\s+/g, ' ').slice(0, 16);

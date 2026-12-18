@@ -1,4 +1,4 @@
-BUSCAMINAS — cómo jugar (v1.9 · PWA online)
+BUSCAMINAS — cómo jugar (v1.10 · PWA online)
 ===========================================
 
 URL DE LA PWA (para cualquier móvil o PC, con internet):
@@ -143,6 +143,14 @@ DUELO 1v1 ONLINE (mismo campo para los dos, en directo)
   * "Tablero tapado": empieza todo cubierto; el primer toque de cada
     jugador abre esa misma zona segura, sin riesgo de pisar una mina.
     La opción se mantiene en las revanchas de esa sala.
+- "Al pisar una mina" (en el lobby, al crear la sala):
+  * "Fin del duelo" (por defecto): pisar una mina o despejar el campo
+    termina el duelo al instante.
+  * "Seguir (+30 s)": si pisas una mina NO pierdes; esa mina se marca
+    sola con bandera, se suman 30 segundos a tu tiempo y sigues jugando
+    hasta completar tu mapa. El duelo espera a que terminéis los dos y
+    gana el tiempo final más bajo (tiempo + 30 s por cada mina pisada).
+    Los segundos sumados se conservan si el invitado recarga.
 
 CÓMO FUNCIONA POR DENTRO (sin servidor propio)
 ----------------------------------------------
@@ -163,7 +171,7 @@ SERVIDOR LOCAL EN ESTE PC (opcional, para abrir el juego en casa)
 La tarea programada "Buscaminas Server" sigue disponible:
   - En este PC:   http://localhost:8080   (acceso directo "Buscaminas" del Escritorio)
   - En el móvil:  http://192.168.1.4:8080  (misma Wi-Fi)
-  - El servidor local sirve la misma app v1.9 (duelo, reto diario y cuenta también van por internet).
+  - El servidor local sirve la misma app v1.10 (duelo, reto diario y cuenta también van por internet).
   - Si no responde: doble clic en iniciar_servidor.bat (o Programador de tareas
     -> "Buscaminas Server" -> Ejecutar). Registro: server.log
 

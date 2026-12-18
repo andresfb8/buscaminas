@@ -39,6 +39,9 @@ with sync_playwright() as p:
     shot(host, "d01_lobby.png")
     print("duel opening options:", host.locator("#duel-opening button").all_inner_texts())
     assert host.locator("#duel-opening button").count() == 2
+    print("duel mine options:", host.locator("#duel-mine button").all_inner_texts())
+    assert host.locator("#duel-mine button").count() == 2
+    assert host.get_attribute('#duel-mine button[data-mine="end"]', "aria-checked") == "true"
     host.locator('#duel-opening button[data-opening="covered"]').click(); time.sleep(0.25)
     assert host.evaluate("__bm.prefs.duelOpening") == "covered" and "tapado" in host.inner_text("#duel-opening-hint")
     host.locator('#duel-opening button[data-opening="shown"]').click(); time.sleep(0.25)
