@@ -62,12 +62,15 @@
     level: 'beginner', duelLevel: 'beginner', groupLevel: 'intermediate', duelOpening: 'shown', tapLoupe: false, prefsVer: 2, name: 'Jugador',
   }, storedPrefs);
   prefs.prefsVer = 2;
-  function savePrefs() { saveJSON(LS_PREFS, prefs); }
+  function savePrefs() { saveJSON(LS_PREFS, prefs); notifyAccountDataChanged(); }
 
   const blankStats = () => ({ played: 0, won: 0, streak: 0, bestStreak: 0, best: null });
   const stats = loadJSON(LS_STATS, null) || {};
   for (const k of E.LEVEL_ORDER) stats[k] = Object.assign(blankStats(), stats[k] || {});
-  function saveStats() { saveJSON(LS_STATS, stats); }
+  function notifyAccountDataChanged() {
+    try { if (window.BMAccount && typeof window.BMAccount.dataChanged === 'function') window.BMAccount.dataChanged(); } catch (e) {}
+  }
+  function saveStats() { saveJSON(LS_STATS, stats); notifyAccountDataChanged(); }
 
   let savedGames = loadJSON(LS_GAMES, {}) || {};
   function saveGames() { saveJSON(LS_GAMES, savedGames); }
@@ -451,6 +454,7 @@
      ============================================================ */
   function setAppMode(mode) {
     state.mode = mode;
+    try { if (window.BMAccount && typeof window.BMAccount.onModeChange === 'function') window.BMAccount.onModeChange(); } catch (e) {}
     const app = $('#app'); if (app) app.dataset.mode = mode;
     const inGame = mode === 'solo' || mode === 'duel-race' || mode === 'daily';
     $('#view-game').hidden = !inGame;
@@ -2127,6 +2131,7 @@
     const keys = Object.keys(dailyStore.history).sort();
     if (keys.length > 90) { for (const k of keys.slice(0, keys.length - 90)) delete dailyStore.history[k]; }
     saveJSON(LS_DAILY, dailyStore);
+    notifyAccountDataChanged();
   }
   function dailyDayKey(d) {
     try {
@@ -3336,6 +3341,75 @@
     }
     loadSoloLevel(state.level);
   }
+
+  /* ============================================================
+     Puente para la capa de cuenta y amigos (assets/account.js)
+     ============================================================ */
+  window.BMApp = {
+    openOverlay: openOverlay,
+    closeOverlay: closeOverlay,
+    toast: toast,
+    copyText: copyText,
+    levelName: (key) => (E.LEVELS[key] ? E.LEVELS[key].name : 'Intermedio'),
+    getLocalAccountData() {
+      return {
+        name: prefs.name || '',
+        stats: JSON.parse(JSON.stringify(stats)),
+        dailyHistory: JSON.parse(JSON.stringify(dailyStore.history || {})),
+      };
+    },
+    applyAccountData(data) {
+      if (!data || typeof data !== 'object') return;
+      if (data.stats && typeof data.stats === 'object') {
+        for (const key of E.LEVEL_ORDER) {
+          if (data.stats[key] && typeof data.stats[key] === 'object') {
+            stats[key] = Object.assign(blankStats(), data.stats[key]);
+          }
+        }
+        saveStats();
+      }
+      if (data.dailyHistory && typeof data.dailyHistory === 'object') {
+        dailyStore.history = data.dailyHistory;
+        saveDailyStore();
+      }
+      if (data.name) {
+        const nm = cleanName(data.name, 'Jugador');
+        if (nm && nm !== prefs.name) {
+          prefs.name = nm; savePrefs();
+          const dn = $('#duel-name'); if (dn) dn.value = nm;
+          const dayn = $('#daily-name');
+          if (dayn && document.activeElement !== dayn) dayn.value = nm !== 'Jugador' ? nm : '';
+        }
+      }
+      if (state.mode === 'daily-hub') renderDailyHub();
+    },
+    async startAccountDuel(name) {
+      const player = cleanName(name, 'Jugador');
+      if (duel.code) await leaveRoom().catch(() => {});
+      prefs.name = player; savePrefs();
+      showDuelLobby();
+      const dn = $('#duel-name'); if (dn) dn.value = player;
+      await hostCreateRoom(player);
+      const room = duel.hostRoom;
+      if (!room) throw new Error('No se pudo crear la sala.');
+      return { code: room.code, level: room.level };
+    },
+    async acceptAccountDuel(code, name) {
+      const roomCode = String(code || '').trim().toUpperCase();
+      const player = cleanName(name, 'Jugador');
+      if (state.mode === 'daily') pauseDailyTimer();
+      if (duel.code) await leaveRoom().catch(() => {});
+      closeOverlay('ov-account', true);
+      prefs.name = player; savePrefs();
+      showDuelLobby();
+      const dn = $('#duel-name'); if (dn) dn.value = player;
+      await guestJoinRoom(roomCode, player);
+      return true;
+    },
+    canAcceptDuelInvite() {
+      return state.mode !== 'duel-race' && state.mode !== 'duel-wait' && state.mode !== 'duel-lobby';
+    },
+  };
 
   // Gancho de depuración solo con ?debug en la URL (para pruebas automatizadas)
   if (/[?&]debug\b/.test(location.search)) {

@@ -1,7 +1,7 @@
-# Buscaminas — producto (v1.8)
+# Buscaminas — producto (v1.9)
 
 ## Qué es
-Juego de buscaminas web **PWA instalable** pensado para jugar en el móvil (y en el PC). Incluye modo individual (funciona sin conexión una vez cargado), **Reto diario con grupo de amigos** (asíncrono) y **duelo 1v1 online** en tiempo real sobre el mismo tablero.
+Juego de buscaminas web **PWA instalable** pensado para jugar en el móvil (y en el PC). Incluye modo individual (funciona sin conexión una vez cargado), **Reto diario con grupo de amigos** (asíncrono), **duelo 1v1 online** en tiempo real sobre el mismo tablero y **cuenta opcional con Google + amigos** para retarse a duelo.
 
 - URL pública (GitHub Pages, HTTPS): `https://andresfb8.github.io/buscaminas/`
 - Código: `https://github.com/andresfb8/buscaminas`
@@ -39,6 +39,12 @@ Juego de buscaminas web **PWA instalable** pensado para jugar en el móvil (y en
 3. **Duelo 1v1 online**: el anfitrión crea una sala (código de 4 letras, QR y enlace) eligiendo nivel; el otro se une; cuenta atrás sincronizada; ambos juegan **el mismo tablero** con la misma apertura; barra de progreso del rival en directo; gana quien despeje antes o quien no pise una mina; revancha inmediata con nuevo tablero. El invitado puede recargar y retomar la partida.
    - **Casillas al empezar (opcional)**: en el lobby el anfitrión elige entre «Zona descubierta» (por defecto: la apertura segura ya está abierta, igual para los dos) y «Tablero tapado» (todo empieza cubierto; el primer destape de cada jugador abre esa misma zona segura, sin riesgo de pisar una mina ni adivinar). La elección se guarda en preferencias, viaja en el tablero de la sala y se mantiene en las revanchas.
 
+4. **Cuenta con Google y amigos (opcional, v1.9)** — `☰ → Cuenta y amigos`:
+   - Inicio de sesión opcional con Google (Firebase Auth); el modo invitado y el juego individual sin conexión siguen funcionando igual.
+   - Al iniciar sesión en el navegador donde ya jugaba, se vinculan automáticamente su nombre, récords e historial diario a la cuenta (Firestore `bmProfiles/{uid}` + `bmUserData/{uid}`); si otro usuario de Google inicia sesión en el mismo navegador, no hereda los datos del anterior.
+   - Perfil con código de amigo de 6 caracteres, enlace `?amigo=CODIGO` y copia rápida. Añadir amigos por código; solicitudes de amistad con aceptar/rechazar; lista de amigos con presencia (en línea/sin conexión, latido cada 45 s).
+   - **Retar a duelo**: desde la lista de amigos se crea una sala con la dificultad de duelo actual y se envía una invitación por Firestore (`bmInbox/{uid}/duelInvites`); al amigo le aparece un aviso para aceptar y entra directamente en la sala. El duelo sigue viajando por MQTT como hasta ahora.
+
 ## Fin de partida y revisión (v1.5)
 - Al terminar (solo, reto diario o duelo) **no se tapa el tablero**: el resultado aparece en un panel inferior (`#end-dock`) dentro de la vista de juego; el tablero se recoloca encima (el `ResizeObserver` recalcula las celdas) y se ve entero.
 - El panel muestra: icono, título, subtítulo, comparación compacta en duelo (tiempo / % despejado de ambos), pista de revancha o de puesto en el grupo, y acciones: `Jugar otra vez` / `Menú` (solo), `Ver clasificación` (reto diario), `Revancha` / `Pedir revancha` / `Salir` (duelo).
@@ -55,7 +61,8 @@ Juego de buscaminas web **PWA instalable** pensado para jugar en el móvil (y en
 - Sin conexión: el shell y el juego individual quedan cacheados; duelo y reto diario online requieren internet.
 
 ## Arquitectura online (sin backend propio)
-- Todo viaja por brokers MQTT públicos con WSS y MQTT 5. Lista ordenada: HiveMQ (`wss://broker.hivemq.com:8884/mqtt`) y EMQX (`wss://broker.emqx.io:8084/mqtt`). Al conectar se hace un **autodiagnóstico de mensajes retenidos** (publicar un retenido efímero y recibirlo al suscribirse) y se elige el primer broker sano; el resultado se cachea 4 minutos. Así, si un broker deja de guardar retenidos (EMQX lo hizo durante el desarrollo), se usa el otro automáticamente.
+- **Cuenta y amigos**: Firebase Auth (Google) + Cloud Firestore (planes gratuitos), con la configuración web pública en `assets/firebase-config.js` y las reglas de seguridad en `firestore.rules`. Los scripts de Firebase se cargan solo cuando hacen falta. Colecciones con prefijo `bm…` para no chocar con otros usos del proyecto: `bmProfiles`, `bmUserData`, `bmInbox/{uid}/requests`, `bmInbox/{uid}/duelInvites` y `bmFriendships`.
+- **Duelos, reto diario y grupos**: viajan por brokers MQTT públicos con WSS y MQTT 5. Lista ordenada: HiveMQ (`wss://broker.hivemq.com:8884/mqtt`) y EMQX (`wss://broker.emqx.io:8084/mqtt`). Al conectar se hace un **autodiagnóstico de mensajes retenidos** (publicar un retenido efímero y recibirlo al suscribirse) y se elige el primer broker sano; el resultado se cachea 4 minutos. Así, si un broker deja de guardar retenidos (EMQX lo hizo durante el desarrollo), se usa el otro automáticamente.
 - **Duelos** (`buscaminas/v1/r/<CÓDIGO>/…`): el anfitrión es la autoridad, guarda la sala en memoria y publica el estado como mensaje retenido (caducidad 6 h); el invitado publica eventos (`join`, `ping`, `progress`, `finish`, `rematch-request`, `leave`). Reloj por ping/pong (RTT/2), presencia por latido y cierre por inactividad del anfitrión.
 - **Reto diario / grupos** (`buscaminas/v1/g/<CÓDIGO>/…`): cada miembro escribe solo sus propios temas retenidos: `members/<pid>` (ficha, caducidad 90 días) y `day/<AAAA-MM-DD>/<pid>` (resultado, caducidad 35 días). Los clientes se suscriben con comodines (`members/+` y `day/+/+`) y construyen la clasificación y las estadísticas localmente; al salir del grupo se borran los temas propios con payload vacío y los demás lo reflejan al instante.
 

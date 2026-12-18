@@ -1,6 +1,6 @@
 /* Service worker de Buscaminas: cachea el shell para jugar sin conexión (se registra en HTTPS o localhost).
    Usa rutas relativas a su propio ámbito para funcionar igual en la raíz que en /buscaminas/. */
-const CACHE = 'buscaminas-v8';
+const CACHE = 'buscaminas-v9';
 const SCOPE = self.registration.scope;
 const INDEX_URL = new URL('./index.html', SCOPE).href;
 const ASSETS = [
@@ -10,6 +10,8 @@ const ASSETS = [
   './assets/styles.css',
   './assets/engine.js',
   './assets/app.js',
+  './assets/firebase-config.js',
+  './assets/account.js',
   './assets/vendor/mqtt.min.js',
   './assets/vendor/qrcode.js',
   './assets/fonts/bricolage-latin.woff2',

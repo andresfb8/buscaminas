@@ -469,6 +469,22 @@ button { background: none; border: 0; padding: 0; cursor: pointer; -webkit-tap-h
 }
 .tap-loupe .cell.revealed.loupe-target { box-shadow: inset 0 0 0 2.5px var(--accent); }
 
+/* invitación a duelo en directo */
+.duel-invite-banner {
+  position: fixed; left: 50%; top: calc(8px + env(safe-area-inset-top)); z-index: 64;
+  transform: translateX(-50%);
+  width: calc(100% - 20px); max-width: 430px;
+  display: flex; align-items: center; gap: 10px;
+  padding: 10px 11px 10px 14px;
+  background: var(--surface); color: var(--ink);
+  border-radius: 17px; box-shadow: var(--shadow-float), inset 0 0 0 1.5px var(--accent);
+}
+.invite-text { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.invite-text strong { font-family: var(--font-display); font-weight: 750; font-size: 14.5px; letter-spacing: -0.01em; line-height: 1.25; }
+.invite-text span { font-size: 11.5px; color: var(--ink-soft); }
+.invite-actions { display: flex; align-items: center; gap: 4px; flex: 0 0 auto; }
+.invite-actions .btn-small { min-height: 38px; padding: 0 11px; }
+
 /* ============================================================
    Botones, campos
    ============================================================ */
@@ -743,8 +759,64 @@ button { background: none; border: 0; padding: 0; cursor: pointer; -webkit-tap-h
 .menu-row-duel .menu-row-ico { background: transparent; color: inherit; }
 .menu-row-duel .menu-row-text small { color: inherit; opacity: 0.74; }
 .menu-row-duel .chev { color: inherit; opacity: 0.74; }
+.menu-row-account { margin-bottom: 8px; box-shadow: var(--shadow-card); }
+.menu-row-account .menu-row-ico { background: var(--p2-soft); color: var(--ink); }
+.menu-row-account .menu-row-text small { color: var(--ink-soft); }
 .menu-row-group { display: flex; flex-direction: column; gap: 7px; }
 .sheet-menu .version { margin-top: 12px; }
+
+/* cuenta y amigos */
+.sheet-account { padding-bottom: 22px; }
+.account-body { display: flex; flex-direction: column; gap: 12px; text-align: left; }
+.acc-loading { padding: 16px 0; text-align: center; font-size: 14px; color: var(--ink-soft); }
+.acc-intro { display: flex; flex-direction: column; gap: 9px; }
+.acc-intro p { margin: 0; font-size: 14px; line-height: 1.45; color: var(--ink-soft); }
+.acc-google { margin-top: 4px; gap: 8px; }
+.acc-google svg { width: 19px; height: 19px; flex: 0 0 auto; }
+.acc-skip { align-self: center; }
+.acc-card { display: flex; flex-direction: column; gap: 8px; padding: 13px 14px; background: var(--surface-2); border-radius: 16px; }
+.acc-label { font-size: 11px; font-weight: 750; letter-spacing: 0.12em; text-transform: uppercase; color: var(--ink-mute); }
+.acc-profile { flex-direction: row; align-items: center; gap: 10px; }
+.acc-avatar {
+  width: 44px; height: 44px; flex: 0 0 auto; border-radius: 50%; object-fit: cover;
+  display: grid; place-items: center;
+  background: var(--btn-accent); color: var(--btn-accent-ink);
+  font-family: var(--font-display); font-weight: 800; font-size: 19px;
+}
+.acc-row .acc-avatar { width: 36px; height: 36px; font-size: 15px; }
+.acc-name { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.acc-name strong { font-family: var(--font-display); font-weight: 750; font-size: 17px; letter-spacing: -0.01em; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.acc-name small { font-size: 11.5px; color: var(--ink-mute); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.acc-code-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.acc-code { font-family: var(--font-display); font-weight: 800; font-size: 28px; letter-spacing: 0.16em; line-height: 1; color: var(--ink); }
+.acc-add-form { display: flex; gap: 8px; }
+.acc-code-input {
+  flex: 1 1 auto; min-width: 0; height: 44px; padding: 0 12px; text-align: center; text-transform: uppercase;
+  border: 1.5px solid transparent; border-radius: 12px; outline: none;
+  background: var(--surface); color: var(--ink); font-family: var(--font-display); font-weight: 800; font-size: 20px; letter-spacing: 0.18em;
+  box-shadow: var(--shadow-card);
+}
+.acc-code-input:focus { border-color: var(--accent); }
+.acc-code-input::placeholder { color: var(--ink-mute); opacity: 0.65; font-family: var(--font-ui); font-weight: 600; font-size: 13px; letter-spacing: 0.06em; }
+.acc-add-form .btn { flex: 0 0 auto; min-width: 82px; }
+.acc-msg { margin: 0; font-size: 13px; font-weight: 600; line-height: 1.4; color: var(--bad); }
+.acc-msg.ok { color: var(--good); }
+.acc-note { margin: 0; font-size: 12px; line-height: 1.45; color: var(--ink-mute); }
+.acc-pending { padding: 9px 11px; border-radius: 12px; background: var(--p2-soft); color: var(--ink); }
+.acc-section { display: flex; flex-direction: column; gap: 8px; }
+.acc-section h4 { margin: 2px 0 0; display: flex; align-items: baseline; gap: 6px; font-family: var(--font-display); font-weight: 750; font-size: 17px; letter-spacing: -0.01em; color: var(--ink); }
+.acc-section h4 span { font-family: var(--font-ui); font-size: 12px; font-weight: 700; color: var(--ink-mute); }
+.acc-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 7px; }
+.acc-row { display: flex; align-items: center; gap: 9px; padding: 8px 9px; background: var(--surface-2); border-radius: 14px; }
+.acc-row-info { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.acc-row-info strong { font-family: var(--font-display); font-weight: 700; font-size: 15px; letter-spacing: -0.01em; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.acc-row-info small { display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px; color: var(--ink-mute); }
+.acc-row-info small i { width: 7px; height: 7px; border-radius: 50%; background: var(--ink-mute); opacity: 0.55; flex: 0 0 auto; }
+.acc-row-info small.acc-online { color: var(--good); }
+.acc-row-info small.acc-online i { background: var(--good); opacity: 1; }
+.acc-row-actions { display: flex; align-items: center; gap: 5px; flex: 0 0 auto; }
+.acc-row-actions .btn-small { min-height: 36px; padding: 0 10px; font-size: 12.5px; }
+.acc-empty { margin: 0; padding: 11px 12px; border-radius: 13px; background: var(--surface-2); font-size: 13px; line-height: 1.4; color: var(--ink-soft); }
 
 /* resultado */
 .sheet-result { text-align: center; padding-top: 24px; }

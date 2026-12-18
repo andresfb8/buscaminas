@@ -370,6 +370,14 @@
           <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
         </button>
 
+        <button class="menu-row menu-row-account" id="menu-account" type="button">
+          <span class="menu-row-ico" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8.2" r="3.4"/><path d="M5 20c.6-3.4 3.2-5.4 7-5.4s6.4 2 7 5.4"/></svg>
+          </span>
+          <span class="menu-row-text"><strong>Cuenta y amigos</strong><small id="menu-account-sub">Inicia sesión con Google</small></span>
+          <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
+        </button>
+
         <div class="menu-row-group">
           <button class="menu-row" id="menu-stats" type="button">
             <span class="menu-row-ico" aria-hidden="true">
@@ -386,7 +394,7 @@
             <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
           </button>
         </div>
-        <p class="version">Buscaminas · v1.8</p>
+        <p class="version">Buscaminas · v1.9</p>
       </div>
     </div>
 
@@ -446,7 +454,26 @@
             <li>Toca un <b>número</b> con sus banderas puestas para despejar las casillas de alrededor.</li>
           </ul>
         </div>
-        <p class="version">Buscaminas · v1.8</p>
+        <p class="version">Buscaminas · v1.9</p>
+      </div>
+    </div>
+
+    <!-- ============ CUENTA Y AMIGOS ============ -->
+    <div class="overlay" id="ov-account" hidden>
+      <div class="sheet sheet-account" role="dialog" aria-modal="true" aria-labelledby="account-title">
+        <button class="sheet-close" data-close="ov-account" type="button" aria-label="Cerrar">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </button>
+        <h3 id="account-title">Cuenta y amigos</h3>
+        <div id="account-body" class="account-body"></div>
+      </div>
+    </div>
+
+    <div class="duel-invite-banner" id="duel-invite-banner" hidden role="status" aria-live="assertive">
+      <div class="invite-text"><strong id="invite-title">Te retan a un duelo</strong><span id="invite-sub"></span></div>
+      <div class="invite-actions">
+        <button type="button" class="btn btn-primary btn-small" id="invite-accept">Aceptar</button>
+        <button type="button" class="btn-ghost btn-small" id="invite-dismiss">No</button>
       </div>
     </div>
 
@@ -459,5 +486,7 @@
   <script src="assets/vendor/mqtt.min.js"></script>
   <script src="assets/engine.js"></script>
   <script src="assets/app.js"></script>
+  <script src="assets/firebase-config.js"></script>
+  <script src="assets/account.js"></script>
 </body>
 </html>

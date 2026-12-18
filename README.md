@@ -18,6 +18,7 @@ Una vez cargada, la modalidad individual funciona sin conexión.
 - Tableros **sin adivinar** por defecto (generador con solver de deducción).
 - HUD compacta y tablero a pantalla completa, temas Día/Noche, sonido y vibración.
 - **Tacto preciso sin scroll:** el tablero siempre cabe entero; en táctil hay **lupa al pulsar** opcional (desactivada por defecto, se activa en Ajustes; permite deslizar el dedo para corregir la casilla antes de soltar) y se ignoran los toques en el borde o hueco entre casillas para no pulsar la vecina.
+- **Cuenta opcional con Google y amigos:** inicia sesión desde `☰ → Cuenta y amigos`; se vinculan automáticamente tu nombre, récords e historial del navegador. Comparte tu código de amigo o enlace, acepta solicitudes y reta a tus amigos a un duelo en directo.
 - Pulsación larga o botón de bandera, despeje en cadena, estadísticas y récords locales.
 - **Reto diario:** cada día (hora de Madrid) hay un campo determinista, igual para todos y sin adivinar (sin grupo, Intermedio; al crear un grupo se elige la dificultad del reto y los miembros juegan el mismo tablero de ese nivel). Un intento puntuable al día; el reloj arranca con tu primera jugada y se puede pausar y continuar.
 - **Grupo de amigos (asíncrono):** crea un grupo con código de 4 letras, QR y enlace; cada amigo juega cuando puede y su tiempo aparece en directo en la clasificación de hoy. El nombre es obligatorio y, si vuelves a entrar con un nombre que ya existe, la app te reconoce para no duplicar tu ficha. Estadísticas de los últimos 30 días: días jugados, victorias, mejor tiempo, media y racha.
@@ -30,6 +31,7 @@ Una vez cargada, la modalidad individual funciona sin conexión.
 - `index.html`, `assets/` — juego (HTML/CSS/JS, fuentes e iconos locales).
 - `manifest.webmanifest`, `sw.js` — PWA (instalación y caché offline).
 - `assets/vendor/` — `mqtt.min.js` (online por MQTT/WSS) y `qrcode.js` (QR de sala/grupo).
+- `assets/firebase-config.js`, `assets/account.js`, `firestore.rules` — cuenta con Google, amigos y retos a duelo (Firebase Auth + Firestore).
 - `server.py`, `iniciar_servidor.bat` — servidor local opcional para abrir el juego en la Wi-Fi de casa.
 - `tests/` — pruebas del motor (Node) y de interfaz, duelo y reto diario (Playwright).
 - `LEEME.txt` — instrucciones de juego.

@@ -1,4 +1,4 @@
-BUSCAMINAS — cómo jugar (v1.8 · PWA online)
+BUSCAMINAS — cómo jugar (v1.9 · PWA online)
 ===========================================
 
 URL DE LA PWA (para cualquier móvil o PC, con internet):
@@ -114,6 +114,20 @@ RETO DIARIO (el mismo campo para todos, cada uno cuando quiera)
     navegador donde se creó y pulsa "Salir del grupo" (dos toques): se
     borra solo esa ficha y sus resultados.
 
+CUENTA CON GOOGLE Y AMIGOS (opcional)
+-------------------------------------
+- ☰ -> "Cuenta y amigos" -> "Iniciar sesión con Google".
+- Es opcional: quien no entre sigue jugando como invitado.
+- Al iniciar sesión en el navegador donde ya jugabas se vinculan
+  automáticamente tu nombre, récords e historial diario a tu cuenta.
+- Tendrás un código de amigo de 6 caracteres y un enlace de amistad para
+  compartir. Añade amigos por código; ellos reciben la solicitud y pueden
+  aceptarla o rechazarla.
+- En la lista de amigos verás quién está en línea y podrás pulsar
+  "Retar a duelo": se crea una sala con tu dificultad de duelo actual y al
+  amigo le sale un aviso para aceptar y entrar directamente.
+- Requiere internet; los datos de la cuenta se guardan en Firebase.
+
 DUELO 1v1 ONLINE (mismo campo para los dos, en directo)
 -------------------------------------------------------
 - Solo hace falta internet en los dos móviles.
@@ -149,7 +163,7 @@ SERVIDOR LOCAL EN ESTE PC (opcional, para abrir el juego en casa)
 La tarea programada "Buscaminas Server" sigue disponible:
   - En este PC:   http://localhost:8080   (acceso directo "Buscaminas" del Escritorio)
   - En el móvil:  http://192.168.1.4:8080  (misma Wi-Fi)
-  - El servidor local sirve la misma app v1.8 (duelo y reto diario también van por internet).
+  - El servidor local sirve la misma app v1.9 (duelo, reto diario y cuenta también van por internet).
   - Si no responde: doble clic en iniciar_servidor.bat (o Programador de tareas
     -> "Buscaminas Server" -> Ejecutar). Registro: server.log
 
